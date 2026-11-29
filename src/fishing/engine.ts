@@ -25,6 +25,20 @@ export const SHOP: Record<number, number> = {
 };
 export const STARTER: Record<number, number> = { 17396: 24, 16998: 12 };      // free once per character
 
+// (2026-11-29, Frost's suggestion "A Purpose for 'Junk' Items") the rusty odds and ends nobody wants in their bag. Each
+// player picks what happens to them: send them to the delivery box as before, throw them back, or repurpose them (every
+// JUNK_PER_TENTH of them is 0.1 fishing skill, within the guild rank's cap). Rings, masks, kelp, shells and the mythril
+// finds are not junk: those always go to the delivery box.
+export const JUNK = new Set([90, 12316, 12522, 13454, 14117, 14242, 16606, 16655]);
+export type JunkMode = 'send' | 'toss' | 'repurpose';
+export const JUNK_PER_TENTH = 100;
+export const isJunk = (id: number) => JUNK.has(id);
+/** Junk repurposed: the counter after `n` more, and how many tenths of skill that earned. */
+export function repurpose(counter: number, n: number): { counter: number; tenths: number } {
+  const all = counter + n;
+  return { counter: all % JUNK_PER_TENTH, tenths: Math.floor(all / JUNK_PER_TENTH) };
+}
+
 export const rand = (a: number, b: number) => a + Math.random() * (b - a);
 export const randInt = (a: number, b: number) => Math.floor(rand(a, b + 1));
 

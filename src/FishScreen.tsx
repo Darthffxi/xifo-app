@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Image, Pressable, ScrollView, StyleSheet, Vibration, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Btn, C, F, Pane, Strip, T, Win } from './ui';
+import { Btn, C, F, Pane, Seg, Strip, T, Win } from './ui';
 import { faceOf } from './faces';
 import { Card, cachedMe, me, newId, Pending, Report, sendReport, siteUrl } from './armory';
 import { ItemIcon, PairBox } from './MeScreen';
@@ -32,6 +32,8 @@ type Save = {
   total: number;
   auto: { on: boolean; at: number } | null;          // the auto-fisher: on, and when it last fished (for the catch-up)
   daily: E.Fatigue;                                  // catches in this stretch (the game's fishing fatigue, E.FATIGUE_HOURS)
+  junk?: E.JunkMode;                                 // (2026-11-29) what happens to junk (E.JUNK): sent (default), thrown back, repurposed
+  junkCount?: number;                                // junk repurposed towards the next 0.1 skill
 };
 const fresh = (): Save => ({ starter: false, bait: {}, ownedUsed: {}, skillHigh: 0, unsent: { catches: {}, skill: 0, gil: 0, gilFound: 0 },
   outbox: null, log: {}, zone: null, spot: null, rod: null, baitPick: null, total: 0, auto: null, daily: { since: 0, count: 0 } });
@@ -340,8 +342,16 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
       update((d) => { d.unsent.gilFound += g; d.total += 1; });
     } else {
       say(`You caught ${/^[AEIOU]/.test(fish.name) ? 'an' : 'a'} ${fish.name}!${size ? ` (${E.ilmsText(size)})` : ''}`, 'good');
+      const mode = E.isJunk(fish.id) ? saveRef.current.junk || 'send' : 'send';
+      if (mode === 'toss') say(`You toss the ${fish.name} back into the water.`, 'info');
+      if (mode === 'repurpose') {
+        const r = E.repurpose(saveRef.current.junkCount || 0, 1);
+        const tenths = Math.min(r.tenths, Math.max(0, L.cap - L.skill));
+        if (r.tenths) say(`${E.JUNK_PER_TENTH} pieces of junk repurposed: your fishing skill rises ${(tenths / 10).toFixed(1)} points.`, 'skill');
+        update((d) => { d.junkCount = r.counter; if (tenths) { d.unsent.skill += tenths; d.skillHigh = Math.max(d.skillHigh, L.skill + tenths); } });
+      }
       update((d) => {
-        d.unsent.catches[String(fish.id)] = (d.unsent.catches[String(fish.id)] || 0) + 1;
+        if (mode === 'send') d.unsent.catches[String(fish.id)] = (d.unsent.catches[String(fish.id)] || 0) + 1;
         const l = d.log[String(fish.id)] || { count: 0, best: 0 };
         d.log[String(fish.id)] = { count: l.count + 1, best: Math.max(l.best, size) };
         d.total += 1;
@@ -431,9 +441,15 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
       if (up > 0) { skillT += up; gained += up; }
     }
     const caught = Object.values(got).reduce((n, g) => n + g.n, 0);
+    // (2026-11-29) junk while away: thrown back or repurposed as this player chose
+    const mode: E.JunkMode = saveRef.current.junk || 'send';
+    const junkN = mode === 'send' ? 0 : Object.entries(got).reduce((n, [id, g]) => n + (E.isJunk(Number(id)) ? g.n : 0), 0);
+    const rep = mode === 'repurpose' ? E.repurpose(saveRef.current.junkCount || 0, junkN) : null;
+    const repTenths = rep ? Math.min(rep.tenths, Math.max(0, L.cap - skillT)) : 0;
     update((d) => {
+      if (rep) { d.junkCount = rep.counter; d.unsent.skill += repTenths; d.skillHigh = Math.max(d.skillHigh, skillT + repTenths); }
       Object.entries(got).forEach(([id, g]) => {
-        d.unsent.catches[id] = (d.unsent.catches[id] || 0) + g.n;
+        if (mode === 'send' || !E.isJunk(Number(id))) d.unsent.catches[id] = (d.unsent.catches[id] || 0) + g.n;
         const l = d.log[id] || { count: 0, best: 0 };
         d.log[id] = { count: l.count + g.n, best: Math.max(l.best, g.best) };
       });
@@ -454,6 +470,8 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
     say(`While you were away (${mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`}), ${who} cast ${casts} times`
       + ` and caught ${caught}${list ? `: ${list}` : ''}${gil ? `, plus ${gil} gil` : ''}.`, caught ? 'good' : 'info');
     if (gained) say(`Fishing skill rose ${(gained / 10).toFixed(1)} points while you were away.`, 'skill');
+    if (junkN) say(mode === 'toss' ? `${junkN} pieces of junk were thrown back.`
+      : `${junkN} pieces of junk were repurposed${repTenths ? `: fishing skill +${(repTenths / 10).toFixed(1)}` : ''}.`, repTenths ? 'skill' : 'info');
     if (why) { say(`Fishing stopped: ${why}.`, 'info'); autoRef.current = false; setAuto(false); }
     else if (view === 'spot') resumeLive();
     soon();
@@ -654,6 +672,12 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
             </View>
             <Btn primary={!auto} label={auto ? 'Stop' : 'Start fishing'} onPress={() => (auto ? stopAuto(`${who} stops fishing.`) : startAuto())}
               disabled={!auto && (!baitSel || today >= E.DAILY_CATCHES)} style={{ minWidth: 130 }} />
+          </View>
+          <View style={{ marginTop: 8 }}>
+            <T style={st.rowSub}>Junk (rusty buckets, subligars...){(save.junk || 'send') === 'repurpose'
+              ? `  ·  ${save.junkCount || 0}/${E.JUNK_PER_TENTH} to +0.1 skill` : ''}</T>
+            <Seg style={{ marginTop: 4 }} value={save.junk || 'send'} onChange={(m) => update((d) => { d.junk = m; })}
+              items={[{ id: 'send', label: 'Keep' }, { id: 'toss', label: 'Throw back' }, { id: 'repurpose', label: 'Repurpose' }]} />
           </View>
         </View>
       </Win>

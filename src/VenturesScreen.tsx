@@ -314,6 +314,9 @@ function Jobs({ char, m, close }: { char: RosterChar; m: RosterMate; close: (cha
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const lv = (j: number) => m.levels?.[String(j)] ?? (j === m.job ? m.level : 1);
+  // (2026-11-29, Velderen) a launcher from before v0.3.15 sends no job list or levels: changing jobs would offer only the
+  // six starter jobs with the wrong levels (and the change would never reach the game), so say what is needed instead.
+  const oldLauncher = !m.levels;
   const save = async () => {
     setBusy(true);
     const res = await setJob({ char: char.name, slot: m.slot, job, sjob: sjob === job ? 0 : sjob });
@@ -325,6 +328,15 @@ function Jobs({ char, m, close }: { char: RosterChar; m: RosterMate; close: (cha
   return (
     <ScrollView contentContainerStyle={st.wrap}>
       <Win title={`${m.name}'s jobs`} onClose={() => close(false)}>
+        {oldLauncher ? (
+          <>
+            <T style={st.small}>
+              Changing jobs here needs the launcher's next update (v0.3.15 or newer). Update the launcher on your PC
+              (SYSTEM {'>'} Settings {'>'} Updates), play once, and {m.name}'s jobs and levels show up here.
+            </T>
+            <View style={[st.chips, { marginTop: 10 }]}><Btn label="OK" onPress={() => close(false)} /></View>
+          </>
+        ) : <>
         {m.allowed?.length ? <T style={[st.small, { marginBottom: 6 }]}>Randomized: only the jobs Fate gave {m.name}.</T> : null}
         <Strip title="Main job" />
         <View style={st.chips}>
@@ -348,6 +360,7 @@ function Jobs({ char, m, close }: { char: RosterChar; m: RosterMate; close: (cha
           <Btn primary label={busy ? 'Saving...' : 'Save'} disabled={busy || (job === m.job && sjob === m.sjob)} onPress={save} />
           <Btn label="Cancel" onPress={() => close(false)} />
         </View>
+        </>}
       </Win>
     </ScrollView>
   );

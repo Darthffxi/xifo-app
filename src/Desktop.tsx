@@ -1,6 +1,6 @@
 // The app's frame (2026-11-26, in place of the Windows-desktop frame with its taskbar and Start menu): a slim top
-// bar, the screens, and a bottom bar of five tabs: Home, Chat, Play, Wiki, Me. Play holds the three games (Fishing,
-// Ventures, Cards) behind a switch in the top bar and opens the one used last. The gear opens Settings: sound, the
+// bar, the screens, and a bottom bar of five tabs: Home, Chat, Play, Wiki, Me. Play holds Fishing,
+// Ventures, Cards and Weather (2026-11-28) behind a switch in the top bar and opens the one used last. The gear opens Settings: sound, the
 // look, the app's version. Every screen stays open while you switch, so the chat room keeps running.
 // On a computer (the website, the PC / Linux app) it sits in a phone-wide column.
 import React, { useEffect, useState } from 'react';
@@ -14,6 +14,7 @@ import NewsScreen from './NewsScreen';
 import MeScreen from './MeScreen';
 import FishScreen from './FishScreen';
 import VenturesScreen from './VenturesScreen';
+import WeatherScreen from './WeatherScreen';
 import TetraScreen from './TetraScreen';
 import type { Card } from './armory';
 import { ART, Btn, F, Field, Icon, IconBtn, IconName, Seg, T } from './ui';
@@ -23,12 +24,12 @@ import { APP_VERSION, checkUpdate, Update } from './update';
 import { setFx, setMusic, useSound } from './sfx';
 
 type Tab = 'home' | 'chat' | 'play' | 'wiki' | 'me';
-type Game = 'fish' | 'vent' | 'tm';
+type Game = 'fish' | 'vent' | 'tm' | 'wx';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' }, { id: 'chat', label: 'Chat', icon: 'chat' }, { id: 'play', label: 'Play', icon: 'play' },
   { id: 'wiki', label: 'Wiki', icon: 'book' }, { id: 'me', label: 'Me', icon: 'person' },
 ];
-const GAMES: { id: Game; label: string }[] = [{ id: 'fish', label: 'Fishing' }, { id: 'vent', label: 'Ventures' }, { id: 'tm', label: 'Cards' }];
+const GAMES: { id: Game; label: string }[] = [{ id: 'fish', label: 'Fishing' }, { id: 'vent', label: 'Ventures' }, { id: 'tm', label: 'Cards' }, { id: 'wx', label: 'Weather' }];
 const TITLE: Record<Tab, string> = { home: 'XI: Forever Offline', chat: 'Stinkshell chat', play: '', wiki: 'Wiki', me: 'My characters' };
 const WIDE = Platform.OS === 'web';
 
@@ -170,6 +171,7 @@ export default function Desktop() {
           {seen.fish && <View style={hide(playing('fish'))}><FishScreen cardsHint={cards} goMe={() => go('me')} active={playing('fish')} /></View>}
           {seen.vent && <View style={hide(playing('vent'))}><VenturesScreen active={playing('vent')} /></View>}
           {seen.tm && <View style={hide(playing('tm'))}><TetraScreen active={playing('tm')} goMe={() => go('me')} /></View>}
+          {seen.wx && <View style={hide(playing('wx'))}><WeatherScreen active={playing('wx')} /></View>}
           {seen.me && <View style={hide(tab === 'me')}><MeScreen onCards={setCards} /></View>}
         </View>
         <LinearGradient colors={TH.taskGrad as any} style={[st.bar, { paddingBottom: insets.bottom }]}>

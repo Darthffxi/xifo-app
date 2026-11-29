@@ -100,14 +100,16 @@ export function Strip({ title, right }: { title: string; right?: React.ReactNode
 export function Seg<K extends string>({ items, value, onChange, style }: {
   items: { id: K; label: string }[]; value: K; onChange: (id: K) => void; style?: StyleProp<ViewStyle>;
 }) {
+  // (2026-11-28) four games on Play (Weather joined): a little tighter so "Ventures" still fits on a 360-wide phone
+  const tight = items.length > 3;
   return (
     <View style={[s.seg, style]}>
       {items.map((it) => {
         const on = it.id === value;
         return (
           <Pressable key={it.id} onPress={() => onChange(it.id)} accessibilityRole="button" accessibilityLabel={it.label}
-            aria-selected={on} style={[s.segItem, on && s.segOn]}>
-            <Text style={[s.segText, on && s.segTextOn]} numberOfLines={1}>{it.label}</Text>
+            aria-selected={on} style={[s.segItem, tight && { paddingHorizontal: 1 }, on && s.segOn]}>
+            <Text style={[s.segText, tight && { fontSize: 13 }, on && s.segTextOn]} numberOfLines={1}>{it.label}</Text>
           </Pressable>
         );
       })}

@@ -10,7 +10,7 @@ import { PairBox } from './MeScreen';
 import { siteUrl } from './armory';
 import { TH } from './theme';
 import { sfx, useMusic } from './sfx';
-import { Camp, cachedCamps, cachedState, fetchState, markSeen, newVentureId, recall, RosterChar, start, State, Venture } from './ventures/api';
+import { Camp, cachedCamps, cachedState, fetchState, markSeen, newVentureId, recall, RosterChar, RosterMate, setJob, start, State, Venture } from './ventures/api';
 import Stage, { stateAt } from './ventures/Stage';
 
 const JOBS = ['WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU', 'COR', 'PUP'];
@@ -43,6 +43,7 @@ export default function VenturesScreen({ active = true }: { active?: boolean }) 
   const [report, setReport] = useState<Venture | null>(null);
   const [how, setHow] = useState(false);
   const [allPast, setAllPast] = useState(false);
+  const [jobsOf, setJobsOf] = useState<RosterMate | null>(null);   // (2026-11-28) the mate whose jobs are being changed
   const [, setNow] = useState(0);
   const offset = useRef(0);                       // hub clock minus this device's clock
 
@@ -116,6 +117,7 @@ export default function VenturesScreen({ active = true }: { active?: boolean }) 
 
   if (unpaired) return <ScrollView contentContainerStyle={st.wrap}><PairBox onPaired={load} /></ScrollView>;
   if (report) return <Report v={report} camps={camps} close={() => setReport(null)} />;
+  if (jobsOf && char) return <Jobs char={char} m={jobsOf} close={(changed) => { setJobsOf(null); if (changed) load(); }} />;
 
   const intro = (
     <T style={st.p}>Send squad mates out to level at the real exp camps of the era while you do something else.
@@ -204,7 +206,8 @@ export default function VenturesScreen({ active = true }: { active?: boolean }) 
                       style={[st.mate, on && { backgroundColor: TH.rowPressed }]}>
                       <View style={[st.tick, on && st.tickOn]}>{on ? <Icon name="check" size={13} color={TH.chipOnText} /> : null}</View>
                       <T style={[st.b, { flex: 1 }]} numberOfLines={1}>{m.name}</T>
-                      <T style={st.small}>{RACE[m.race]} · {JOBS[m.job - 1] || '?'}{m.level}</T>
+                      <T style={st.small}>{RACE[m.race]} · {JOBS[m.job - 1] || '?'}{m.level}{m.sjob ? `/${JOBS[m.sjob - 1] || '?'}` : ''}{m.pending ? ' *' : ''}</T>
+                      <Btn small label="Jobs" onPress={() => { sfx('select', 0.5); setJobsOf(m); }} />
                     </Pressable>
                   );
                 })}
@@ -298,6 +301,56 @@ function lineOf(e: State['ventures'][number]['events'][number], camps: Record<st
     return `Defeated a ${mob} (+${e.x} exp).`;
   }
   return '';
+}
+
+// (2026-11-28, Watts: "switch our squads jobs and sub job on the app") a mate's main and support job. The hub keeps the
+// choice and the launcher puts it in the game at its next look; the game uses it the next time the mate is called.
+function Jobs({ char, m, close }: { char: RosterChar; m: RosterMate; close: (changed: boolean) => void }) {
+  const open = (m.allowed?.length ? m.allowed : char.unlocked?.length ? char.unlocked : [1, 2, 3, 4, 5, 6])
+    .filter((j) => j >= 1 && j <= JOBS.length);
+  const jobs = Array.from(new Set([...open, m.job, ...(m.sjob ? [m.sjob] : [])])).sort((a, b) => a - b);
+  const [job, setJ] = useState(m.job);
+  const [sjob, setS] = useState(m.sjob);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const lv = (j: number) => m.levels?.[String(j)] ?? (j === m.job ? m.level : 1);
+  const save = async () => {
+    setBusy(true);
+    const res = await setJob({ char: char.name, slot: m.slot, job, sjob: sjob === job ? 0 : sjob });
+    setBusy(false);
+    if (res.error) { setErr(res.error); sfx('miss', 0.5); return; }
+    sfx('select');
+    close(true);
+  };
+  return (
+    <ScrollView contentContainerStyle={st.wrap}>
+      <Win title={`${m.name}'s jobs`} onClose={() => close(false)}>
+        {m.allowed?.length ? <T style={[st.small, { marginBottom: 6 }]}>Randomized: only the jobs Fate gave {m.name}.</T> : null}
+        <Strip title="Main job" />
+        <View style={st.chips}>
+          {jobs.map((j) => (
+            <Btn key={j} small active={j === job} label={`${JOBS[j - 1]} ${lv(j)}`} onPress={() => { setJ(j); if (sjob === j) setS(0); }} />
+          ))}
+        </View>
+        <Strip title="Support job" />
+        <View style={st.chips}>
+          <Btn small active={!sjob} label="None" onPress={() => setS(0)} />
+          {jobs.filter((j) => j !== job).map((j) => (
+            <Btn key={j} small active={j === sjob} label={JOBS[j - 1]} onPress={() => setS(j)} />
+          ))}
+        </View>
+        <T style={[st.small, { marginTop: 10, color: TH.dim }]}>
+          It goes into your game the next time the launcher is running (within a minute while you play). A mate who is
+          out with you takes it the next time you call them.
+        </T>
+        {err ? <T style={st.err}>{err}</T> : null}
+        <View style={[st.chips, { marginTop: 10 }]}>
+          <Btn primary label={busy ? 'Saving...' : 'Save'} disabled={busy || (job === m.job && sjob === m.sjob)} onPress={save} />
+          <Btn label="Cancel" onPress={() => close(false)} />
+        </View>
+      </Win>
+    </ScrollView>
+  );
 }
 
 function Report({ v, camps, close }: { v: Venture; camps: Record<string, Camp>; close: () => void }) {

@@ -17,7 +17,8 @@ import { ICON, INSET, MAP_H, MAP_W, MOG_FRAMES, MOG_H, MOG_W, PICS, STATIONS } f
 const PIXEL = 'Pixel';
 const PIXEL_B = 'Pixel-Bold';
 const AREAS = [...new Set(ZONES.map((z) => z.area))];
-const MOG_AT = { x: 228, y: 140 }; // feet, on the map grid
+const MOG_AT = { x: 266, y: 162 }; // feet, on the map grid
+const MOG_SCALE = 0.78;
 const native = Platform.OS !== 'web';
 
 // --------------------------------------------------------------------------- what the Moogle says
@@ -70,11 +71,12 @@ function tickerText(dayNo: number, hour: number): string {
 
 // --------------------------------------------------------------------------- pixel pieces
 /** One frame of a sprite sheet, drawn at P screen pixels per grid pixel. */
-function Frame({ src, fw, fh, col, row, cols, rows, x, y, P }: {
-  src: any; fw: number; fh: number; col: number; row: number; cols: number; rows: number; x: number; y: number; P: number;
+function Frame({ src, fw, fh, col, row, cols, rows, x, y, P: P0, scale = 1 }: {
+  src: any; fw: number; fh: number; col: number; row: number; cols: number; rows: number; x: number; y: number; P: number; scale?: number;
 }) {
+  const P = P0 * scale;
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', left: Math.round(x * P), top: Math.round(y * P), width: fw * P, height: fh * P, overflow: 'hidden' }}>
+    <View pointerEvents="none" style={{ position: 'absolute', left: Math.round(x * P0), top: Math.round(y * P0), width: fw * P, height: fh * P, overflow: 'hidden' }}>
       <Image source={src} resizeMode="stretch" style={[{ position: 'absolute', left: -col * fw * P, top: -row * fh * P, width: cols * fw * P,
         height: rows * fh * P }, st.crisp as any]} />
     </View>
@@ -189,7 +191,7 @@ function Broadcast({ active, onPick, focus }: { active: boolean; onPick: (zone: 
           <>
             <Image source={PICS.map} resizeMode="stretch" style={[{ position: 'absolute', left: 0, top: 0, width: box, height: box * MAP_H / MAP_W }, st.crisp as any]} />
             {night ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: night }]} /> : null}
-            <Text pointerEvents="none" style={[st.inset, { left: INSET.x0 * P, top: (INSET.y1 + 1) * P, width: (INSET.x1 - INSET.x0) * P, fontSize: 5 * P }]}>
+            <Text pointerEvents="none" style={[st.inset, { left: INSET.x0 * P, top: (INSET.y1 + 1) * P, width: (INSET.x1 - INSET.x0) * P, fontSize: 4.6 * P }]}>
               AHT URHGAN
             </Text>
             {STATIONS.map((s, i) => {
@@ -197,7 +199,7 @@ function Broadcast({ active, onPick, focus }: { active: boolean; onPick: (zone: 
               const top = oddsAt(z, clock.dayNo, clock.hour)[0];
               const on = hi === s;
               const mine = focus === s.zone;
-              const k = on ? 16 : 12;
+              const k = on ? 19 : 15;
               return (
                 <Pressable key={s.key} onPress={() => tap(i)} accessibilityRole="button" accessibilityLabel={`${z.name}: ${WX_NAME[top.wx]}`}
                   hitSlop={4} style={{ position: 'absolute', left: (s.x - k / 2) * P, top: (s.y - k / 2) * P, width: k * P, height: k * P }}>
@@ -209,13 +211,13 @@ function Broadcast({ active, onPick, focus }: { active: boolean; onPick: (zone: 
             })}
             {hi ? (
               <View pointerEvents="none" style={[st.tag, {
-                left: Math.min(Math.max(2, hi.x - 34), 150) * P, top: (hi.y > 40 ? hi.y - 22 : hi.y + 11) * P, paddingHorizontal: 2.5 * P,
+                left: Math.min(Math.max(2, hi.x - 34), MAP_W - 100) * P, top: (hi.y > 40 ? hi.y - 24 : hi.y + 12) * P, paddingHorizontal: 2.5 * P,
               }]}>
-                <Text style={[st.tagText, { fontSize: 6 * P }]} numberOfLines={1}>{zoneById(hi.zone).name.toUpperCase()}</Text>
+                <Text style={[st.tagText, { fontSize: 5.6 * P }]} numberOfLines={1}>{zoneById(hi.zone).name.toUpperCase()}</Text>
               </View>
             ) : null}
             <Frame src={PICS.moogle} fw={MOG_W} fh={MOG_H} col={MOG_FRAMES.indexOf(frame as any)} row={0} cols={MOG_FRAMES.length} rows={1}
-              x={MOG_AT.x - MOG_W / 2} y={MOG_AT.y - MOG_H} P={P} />
+              x={MOG_AT.x - (MOG_W * MOG_SCALE) / 2} y={MOG_AT.y - MOG_H * MOG_SCALE} P={P} scale={MOG_SCALE} />
           </>
         )}
       </View>

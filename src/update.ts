@@ -30,3 +30,33 @@ export async function checkUpdate(): Promise<Update | null | 'error'> {
     return 'error';
   }
 }
+
+// (2026-11-29, Altair: "I have to get android to let me download and run a file before it'll let me update ... they
+// reset after like 15m") On Android the app now downloads the new APK itself and opens the system installer with it,
+// so Android asks once to let *this app* install updates (Settings > Apps > XI Forever > Install unknown apps) instead
+// of asking for the browser every time. Anything that goes wrong falls back to opening the link as before.
+export async function installUpdate(u: Update, say: (text: string) => void = () => {}): Promise<void> {
+  const { Linking } = require('react-native');
+  const viaBrowser = () => Linking.openURL(u.url).catch(() => {});
+  if (Platform.OS !== 'android' || !/\.apk(\?|$)/i.test(u.url)) return viaBrowser();
+  try {
+    const FS = require('expo-file-system');
+    const IL = require('expo-intent-launcher');
+    say(`Downloading ${u.tag}...`);
+    const dest = new FS.File(FS.Paths.cache, 'xifo-update.apk');
+    try { if (dest.exists) dest.delete(); } catch { /* an old download that can't be removed is overwritten below */ }
+    const file = await FS.File.downloadFileAsync(u.url, dest, { idempotent: true });
+    const contentUri = file.info?.().contentUri || file.contentUri;
+    if (!contentUri) throw new Error('no content uri');
+    say('Opening the installer...');
+    await IL.startActivityAsync('android.intent.action.VIEW', {
+      data: contentUri,
+      type: 'application/vnd.android.package-archive',
+      flags: 1,                                    // FLAG_GRANT_READ_URI_PERMISSION: the installer may read the file
+    });
+    say('');
+  } catch {
+    say('');
+    viaBrowser();
+  }
+}

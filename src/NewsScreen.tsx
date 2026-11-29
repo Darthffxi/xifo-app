@@ -8,6 +8,7 @@ import { ART, Btn, C, F, Pic, T, Win } from './ui';
 import Markdown from './Markdown';
 import { announcements, health, Line } from './stink';
 import { appReleasesApi, getJSON, LINKS, setJSON } from './store';
+import { installUpdate } from './update';
 
 const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
 
@@ -51,6 +52,7 @@ export default function NewsScreen({ goChat, goWiki }: { goChat: () => void; goW
   const [hc, setHc] = useState<Line[]>([]);
   const [appUpdate, setAppUpdate] = useState<{ tag: string; url: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [updating, setUpdating] = useState('');   // (2026-11-29) the in-app update's progress
 
   useEffect(() => {
     const t = setInterval(() => setBanner((b) => (b + 1) % ART.banners.length), 6000);
@@ -95,8 +97,8 @@ export default function NewsScreen({ goChat, goWiki }: { goChat: () => void; goW
   return (
     <ScrollView contentContainerStyle={st.wrap} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
       {appUpdate && (
-        <Pressable onPress={() => open(appUpdate.url)} style={st.infoBar}>
-          <T style={st.infoText}>A new version of this app is out ({appUpdate.tag}). Tap here to download it.</T>
+        <Pressable onPress={() => { if (!updating) installUpdate(appUpdate, setUpdating); }} style={st.infoBar}>
+          <T style={st.infoText}>{updating || `A new version of this app is out (${appUpdate.tag}). Tap here to update.`}</T>
         </Pressable>
       )}
       <View style={st.hero}>

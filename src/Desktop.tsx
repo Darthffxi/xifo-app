@@ -20,7 +20,7 @@ import type { Card } from './armory';
 import { ART, Btn, F, Field, Icon, IconBtn, IconName, Seg, T } from './ui';
 import { TH, THEMES, ThemeName } from './theme';
 import { getJSON, LINKS, setJSON } from './store';
-import { APP_VERSION, checkUpdate, Update } from './update';
+import { APP_VERSION, checkUpdate, installUpdate, Update } from './update';
 import { setFx, setMusic, useSound } from './sfx';
 
 type Tab = 'home' | 'chat' | 'play' | 'wiki' | 'me';
@@ -90,7 +90,7 @@ function Settings({ close, update, setUpdate }: { close: () => void; update: Upd
           {Platform.OS !== 'web' ? (
             <View style={{ marginTop: 8, alignItems: 'flex-start' }}>
               {update ? (
-                <Btn small primary label={`Download ${update.tag}`} onPress={() => Linking.openURL(update.url).catch(() => {})} />
+                <Btn small primary label={`Update to ${update.tag}`} onPress={() => installUpdate(update, setUpNote)} />
               ) : (
                 <Btn small label="Check for updates" onPress={checkNow} />
               )}

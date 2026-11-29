@@ -31,10 +31,10 @@ type Save = {
   seenGear?: string;                     // (2026-11-27) the rod and bait worn in game when the app last looked
   total: number;
   auto: { on: boolean; at: number } | null;          // the auto-fisher: on, and when it last fished (for the catch-up)
-  daily: { day: string; count: number };            // catches today (the game's fishing fatigue)
+  daily: E.Fatigue;                                  // catches in this stretch (the game's fishing fatigue, E.FATIGUE_HOURS)
 };
 const fresh = (): Save => ({ starter: false, bait: {}, ownedUsed: {}, skillHigh: 0, unsent: { catches: {}, skill: 0, gil: 0, gilFound: 0 },
-  outbox: null, log: {}, zone: null, spot: null, rod: null, baitPick: null, total: 0, auto: null, daily: { day: '', count: 0 } });
+  outbox: null, log: {}, zone: null, spot: null, rod: null, baitPick: null, total: 0, auto: null, daily: { since: 0, count: 0 } });
 
 type Line = { id: number; text: string; kind?: 'good' | 'bad' | 'skill' | 'info' };
 // what the scene shows of the auto-fisher's fight (the result is already known; this only plays it out)
@@ -236,10 +236,9 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
     const L = live.current;
     if (!L.spot || !L.rod) return stopAuto('Pick a fishing spot first.');
     if (!L.bait) return stopAuto('Out of bait: fishing stops. Visit the Tackle Shop or pick other bait.');
-    const today = E.dayKey();
     const s = saveRef.current;
-    if ((s.daily.day === today ? s.daily.count : 0) >= E.DAILY_CATCHES) {
-      return stopAuto(`${who} is worn out from fishing today (${E.DAILY_CATCHES} catches). Rest until tomorrow.`);
+    if (E.fatigueNow(s.daily).count >= E.DAILY_CATCHES) {
+      return stopAuto(`${who} is worn out from fishing (${E.DAILY_CATCHES} catches). Rested in ${E.restText(s.daily)}.`);
     }
     const r = E.autoCast(L.spot, L.bait.bait, Math.floor(L.skill / 10), L.rod);
     const wait = E.waitSeconds();
@@ -335,7 +334,6 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
   const landed = (fish: E.Fish): number => {
     const L = live.current;
     const size = E.sizeOf(fish);
-    const today = E.dayKey();
     if (fish.id === E.GIL_ITEM) {
       const g = E.randInt(10, 120);
       say(`You fished up ${g} gil!`, 'good');
@@ -347,7 +345,7 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
         const l = d.log[String(fish.id)] || { count: 0, best: 0 };
         d.log[String(fish.id)] = { count: l.count + 1, best: Math.max(l.best, size) };
         d.total += 1;
-        d.daily = { day: today, count: (d.daily.day === today ? d.daily.count : 0) + 1 };
+        d.daily = E.addCatch(d.daily);
       });
     }
     const gain = Math.min(E.skillUp(fish.skill, L.skill, L.rank, L.city, L.rate), L.cap - L.skill);
@@ -396,9 +394,9 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
     const L = live.current;
     if (!L.spot || !L.rod) return;
     const b = L.bait;
-    const today = E.dayKey();
     const s0 = saveRef.current;
-    let done = s0.daily.day === today ? s0.daily.count : 0;
+    const startMs = Date.now() - seconds * 1000;        // the catch-up replays the time away, from when it began
+    let fat: E.Fatigue = s0.daily;
     let skillT = L.skill;
     let left = b ? (b.bait.lure ? Infinity : b.qty) : 0;
     let t = 0;
@@ -410,7 +408,13 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
     const got: Record<string, { n: number; best: number }> = {};
     while (t < seconds) {
       if (!b || left <= 0) { why = 'the bait ran out'; break; }
-      if (done >= E.DAILY_CATCHES) { why = `${who} got worn out (${E.DAILY_CATCHES} catches today)`; break; }
+      if (E.fatigueNow(fat, startMs + t * 1000).count >= E.DAILY_CATCHES) {
+        // worn out: rest until the stretch ends, then fish on if the time away goes that far
+        const end = E.fatigueEnds(fat, startMs + t * 1000);
+        if ((end - startMs) / 1000 >= seconds) { why = `${who} got worn out (${E.DAILY_CATCHES} catches; rested in ${E.restText(fat)})`; break; }
+        t = (end - startMs) / 1000;
+        continue;
+      }
       const r = E.autoCast(L.spot, b.bait, Math.floor(skillT / 10), L.rod);
       t += E.castSeconds(r);
       if (t > seconds) break;
@@ -418,7 +422,7 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
       if (r.kind === 'nothing') continue;
       if (!b.bait.lure) { left--; used++; }
       if (r.kind !== 'caught') continue;
-      done++;
+      fat = E.addCatch(fat, startMs + t * 1000);
       if (r.fish.id === E.GIL_ITEM) { gil += E.randInt(10, 120); continue; }
       const size = E.sizeOf(r.fish);
       const g = got[String(r.fish.id)] || { n: 0, best: 0 };
@@ -437,7 +441,7 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
       d.unsent.gilFound += gil;
       d.unsent.skill += gained;
       d.skillHigh = Math.max(d.skillHigh, skillT);
-      d.daily = { day: today, count: done };
+      d.daily = fat;
       if (b && used) {
         const id = String(b.bait.id);
         if (b.own) d.ownedUsed[id] = (d.ownedUsed[id] || 0) + used;
@@ -585,7 +589,8 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
   }
 
   // ------------------------------------------------------------------ at the water
-  const today = save.daily.day === E.dayKey() ? save.daily.count : 0;
+  const today = E.fatigueNow(save.daily).count;
+  const rest = today ? E.restText(save.daily) : '';
   const leave = (to: 'where' | 'shop' | 'log') => { if (autoRef.current) stopAuto(); flush(); setView(to); };
   const rodOwned = (card.fishing.rods || []).length > 0;
   return (
@@ -640,7 +645,7 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
             <View style={{ flex: 1 }}>
               <T style={st.autoTitle}>{auto ? (status.text || 'Fishing...') : 'Ready to fish'}</T>
               <T style={st.rowSub}>{auto ? `This session: ${session.casts} casts · ${session.caught} caught` : 'It fishes by itself, at the game\'s pace.'}
-                {`  ·  today ${today}/${E.DAILY_CATCHES}`}</T>
+                {`  ·  ${today}/${E.DAILY_CATCHES} catches${rest ? ` (resets in ${rest})` : ''}`}</T>
               {show ? (
                 <View style={[st.meter, { marginTop: 5 }]}>
                   <LinearGradient colors={TH.staminaGrad as any} style={[st.meterFill, { width: `${Math.max(0, show.stamina)}%` }]} />

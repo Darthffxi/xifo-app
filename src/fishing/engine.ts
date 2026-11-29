@@ -204,5 +204,41 @@ export function castSeconds(r: AutoResult, wait = waitSeconds()): number {
   return CAST_SECONDS + wait + (r.kind === 'nothing' ? 0 : r.seconds) + AFTER_SECONDS;
 }
 
-/** The Earth day a catch counts towards (the daily fatigue). */
+/** The Earth day a catch counts towards (the daily fatigue). Kept for old saves; the limit now uses Fatigue below. */
 export const dayKey = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
+
+// (2026-11-29, the user: some players hit 200 and it never reset) The limit is no longer per UTC day (that reset at
+// 4 pm in California and at odd hours elsewhere, and a save from before stayed stuck). DAILY_CATCHES count from the
+// first catch of a stretch, and FATIGUE_HOURS after that first catch the count starts again from 0. A save from an
+// older app ({ day, count }, no `since`) counts as rested.
+export const FATIGUE_HOURS = 16;
+const FATIGUE_MS = FATIGUE_HOURS * 3600 * 1000;
+export type Fatigue = { since?: number; count: number; day?: string };
+
+/** The catches that still count at `ms` (0 once FATIGUE_HOURS have passed since the stretch began). */
+export function fatigueNow(f: Fatigue | null | undefined, ms = Date.now()): { since: number; count: number } {
+  if (f && typeof f.since === 'number' && f.since > 0 && ms - f.since < FATIGUE_MS && ms >= f.since) {
+    return { since: f.since, count: f.count || 0 };
+  }
+  return { since: 0, count: 0 };
+}
+
+/** The fatigue after one more catch at `ms`: a rested character starts a new stretch then. */
+export function addCatch(f: Fatigue | null | undefined, ms = Date.now()): { since: number; count: number } {
+  const c = fatigueNow(f, ms);
+  return { since: c.since || ms, count: c.count + 1 };
+}
+
+/** When the count starts again from 0 (ms), or 0 when nothing counts now. */
+export function fatigueEnds(f: Fatigue | null | undefined, ms = Date.now()): number {
+  const c = fatigueNow(f, ms);
+  return c.since ? c.since + FATIGUE_MS : 0;
+}
+
+/** "3 h 20 min" until the count starts again ("" when nothing counts now). */
+export function restText(f: Fatigue | null | undefined, ms = Date.now()): string {
+  const end = fatigueEnds(f, ms);
+  if (!end) return '';
+  const mins = Math.max(1, Math.ceil((end - ms) / 60000));
+  return mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
+}

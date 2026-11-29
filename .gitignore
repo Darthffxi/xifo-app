@@ -54,3 +54,7 @@ art/oldgame-app-preview.png
 
 # scratch
 /_to_delete/
+
+# backups and scratch made while working
+*.before-*
+/_wb.jpg

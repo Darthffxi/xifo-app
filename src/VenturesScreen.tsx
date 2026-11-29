@@ -314,7 +314,7 @@ function Jobs({ char, m, close }: { char: RosterChar; m: RosterMate; close: (cha
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const lv = (j: number) => m.levels?.[String(j)] ?? (j === m.job ? m.level : 1);
-  // (2026-11-29, Velderen) a launcher from before v0.3.15 sends no job list or levels: changing jobs would offer only the
+  // (2026-11-29, Velderen) a launcher from before v0.4.0 sends no job list or levels: changing jobs would offer only the
   // six starter jobs with the wrong levels (and the change would never reach the game), so say what is needed instead.
   const oldLauncher = !m.levels;
   const save = async () => {
@@ -331,7 +331,7 @@ function Jobs({ char, m, close }: { char: RosterChar; m: RosterMate; close: (cha
         {oldLauncher ? (
           <>
             <T style={st.small}>
-              Changing jobs here needs the launcher's next update (v0.3.15 or newer). Update the launcher on your PC
+              Changing jobs here needs launcher v0.4.0 or newer. Update the launcher on your PC
               (SYSTEM {'>'} Settings {'>'} Updates), play once, and {m.name}'s jobs and levels show up here.
             </T>
             <View style={[st.chips, { marginTop: 10 }]}><Btn label="OK" onPress={() => close(false)} /></View>

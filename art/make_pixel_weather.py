@@ -104,14 +104,16 @@ STAR_H = hexc('#FFF8C8')
 MOGFRAMES = ['idle0', 'idle1', 'talk0', 'talk1', 'point0', 'point1', 'cheer']
 
 
-def shaded_ball(a, cx, cy, rx, ry, base, shade, deep, hi=None):
+def shaded_ball(a, cx, cy, rx, ry, base, shade, deep, hi=None, sym=False):
+    """A shaded ellipse. sym: light from straight above (the Moogle's head and body, so they stay centred);
+    otherwise from the top left."""
     h, w = a.shape[:2]
     m = ellipse_mask(w, h, cx, cy, rx, ry)
     paint(a, m, base)
-    # shade toward the bottom right, a deeper rim at the bottom
-    s = m & ~ellipse_mask(w, h, cx - rx * 0.18, cy - ry * 0.2, rx * 0.98, ry * 0.95)
+    ox = 0 if sym else rx * 0.18
+    s = m & ~ellipse_mask(w, h, cx - ox, cy - ry * 0.2, rx * 0.98, ry * 0.95)
     paint(a, s, shade)
-    d = m & ~ellipse_mask(w, h, cx - rx * 0.08, cy - ry * 0.28, rx * 1.02, ry * 1.0)
+    d = m & ~ellipse_mask(w, h, cx - ox * 0.45, cy - ry * 0.28, rx * 1.02, ry * 1.0)
     paint(a, d, deep)
     if hi is not None:
         paint(a, ellipse_mask(w, h, cx - rx * 0.42, cy - ry * 0.45, max(1.2, rx * 0.2), max(1.0, ry * 0.15)), hi)
@@ -128,7 +130,7 @@ def moogle(frame):
     sway = {'idle0': -2, 'idle1': 2, 'talk0': 0, 'talk1': 1, 'point0': -3, 'point1': -2, 'cheer': 3}[frame]
     cx = 32
     body_cy = 64 + hop + sq * 0.5
-    head_cy = 42 + hop + sq
+    head_cy = 44 + hop + sq
 
     img = Image.fromarray(a)
     d = ImageDraw.Draw(img)
@@ -146,7 +148,7 @@ def moogle(frame):
     for fx in (cx - 9, cx + 9):
         shaded_ball(a, fx, 75, 6, 3.5, FUR_S, FUR_D, FUR_D)
     # body: wide and round
-    shaded_ball(a, cx, body_cy, 17 + sq * 0.5, 13 - sq * 0.5, FUR, FUR_S, FUR_D)
+    shaded_ball(a, cx, body_cy, 17 + sq * 0.5, 13 - sq * 0.5, FUR, FUR_S, FUR_D, sym=True)
     # belly highlight
     paint(a, ellipse_mask(MW, MH, cx - 2, body_cy - 2, 9, 7), FUR)
     # arms
@@ -158,7 +160,9 @@ def moogle(frame):
         for ax in (cx - 16, cx + 16):
             shaded_ball(a, ax, body_cy + 1, 5, 6, FUR, FUR_S, FUR_D)
     # head: big and soft
-    shaded_ball(a, cx, head_cy, 23 + sq * 0.3, 19 - sq * 0.4, FUR, FUR_S, FUR_D, FUR_H)
+    hm = shaded_ball(a, cx, head_cy, 24 + sq * 0.3, 18.5 - sq * 0.4, FUR, FUR_S, FUR_S, sym=True)
+    paint(a, hm & ~ellipse_mask(MW, MH, cx, head_cy - 1.5, 23.6 + sq * 0.3, 18.5 - sq * 0.4), FUR_D)  # a thin rim all round
+    paint(a, ellipse_mask(MW, MH, cx - 9, head_cy - 10, 4.5, 2.2), FUR_H)  # shine on the forehead
     # chin shadow onto the body is already the head's deep rim
     img = Image.fromarray(a)
     d = ImageDraw.Draw(img)
@@ -179,7 +183,7 @@ def moogle(frame):
             d.polygon([(cx + sx * 13, by + 4), (cx + sx * 21, by - 10), (cx + sx * 25, by - 8), (cx + sx * 17, by + 6)], fill=FUR)
             d.ellipse([cx + sx * 23 - 4, by - 15, cx + sx * 23 + 4, by - 7], fill=FUR)
     # antenna + pompom
-    hy = int(head_cy - 19 + sq * 0.4)
+    hy = int(head_cy - 18.5 + sq * 0.4)
     ax = cx + sway
     pts = [(cx, hy), (cx + sway * 0.3, hy - 4), (cx + sway * 0.7, hy - 7), (ax, hy - 9)]
     d.line([(round(x), round(y)) for x, y in pts], fill=STEM, width=1)
@@ -209,7 +213,7 @@ def moogle(frame):
     else:
         d.point([(cx - 2, my), (cx - 1, my + 1), (cx, my + 1), (cx + 1, my + 1), (cx + 2, my)], fill=EYE)
     # bow tie
-    ty = int(head_cy + 19 - sq * 0.4)  # at the neck, under the mouth
+    ty = int(head_cy + 18 - sq * 0.4)  # at the neck, under the mouth
     d.polygon([(cx - 7, ty - 3), (cx, ty), (cx - 7, ty + 3)], fill=TIE)
     d.polygon([(cx + 7, ty - 3), (cx, ty), (cx + 7, ty + 3)], fill=TIE)
     d.line([(cx - 6, ty - 2), (cx - 4, ty - 1)], fill=TIE_H)

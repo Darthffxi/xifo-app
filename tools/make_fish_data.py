@@ -5,7 +5,7 @@ Writes src/fishData.json: the era's fishing zones and their spots, which fish (a
 each fish's skill level, size and fight numbers, the bait that works on it, and the era's rods.
 
 Era: classic zones up to Treasures of Aht Urhgan. Left out: Abyssea, the [S] past zones and other Wings of the Goddess
-zones, Seekers, Adoulin and later, Dynamis, Limbus, battlefields and GM areas, legendary fish, contest fish,
+zones, Seekers, Adoulin and later, Dynamis, Limbus, battlefields and GM areas, legendary fish,
 quest-only fish and anything the server has switched off."""
 import json
 import os
@@ -99,7 +99,9 @@ def main():
     fish = {}
     for r in rows('fishing_fish'):
         f = dict(zip(fish_cols, r))
-        if f['disabled'] or f['quest_only'] or f['contest'] or f['legendary'] or f['required_keyitem']:
+        # (2026-11-30, Khiyo: no Jungle Catfish at Yhoator) 'contest' only marks fish that can count in a fishing contest;
+        # the server never filters on it, so they bite like any other fish (Jungle and Giant Catfish, Gavial Fish, ...)
+        if f['disabled'] or f['quest_only'] or f['legendary'] or f['required_keyitem']:
             continue
         fish[f['fishid']] = f
     groups = {}

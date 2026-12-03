@@ -13,10 +13,13 @@ export const LINKS = {
   kitReleases: 'https://api.github.com/repos/Hurami89/xi-forever-offline/releases?per_page=5',
   patchNotes: 'https://raw.githubusercontent.com/Hurami89/xi-forever-offline/main/PATCH-NOTES.md',
   appRepo: 'Hurami89/xifo-app',
+  // Official plus private fork: Check for updates polls both and installs whichever is newer.
+  appRepos: ['Hurami89/xifo-app', 'Darthffxi/xifo-app'],
 };
 export const APP_VERSION = '1.0.0';
 
 export const appReleasesApi = () => `https://api.github.com/repos/${LINKS.appRepo}/releases/latest`;
+export const appReleaseApis = () => LINKS.appRepos.map((repo) => `https://api.github.com/repos/${repo}/releases/latest`);
 export const wikiBase = () => `https://raw.githubusercontent.com/${LINKS.appRepo}/main/wiki/`;
 
 export async function getJSON<T>(key: string, fallback: T): Promise<T> {

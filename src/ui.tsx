@@ -100,18 +100,17 @@ export function Strip({ title, right }: { title: string; right?: React.ReactNode
 export function Seg<K extends string>({ items, value, onChange, style }: {
   items: { id: K; label: string }[]; value: K; onChange: (id: K) => void; style?: StyleProp<ViewStyle>;
 }) {
-  // (2026-11-28) four games on Play (Weather joined): a little tighter so "Ventures" still fits on a 360-wide phone
+  // (2026-11-28) four games; (2026-12-03) five with Craftzilla; personal builds may add Crystal Boy (six)
   const tight = items.length > 3;
-  // (2026-12-03) five games (Craftzilla joined): smaller letters and no gap, and a longer name gets a wider share
-  const five = items.length > 4;
+  const crowded = items.length > 4;
   return (
-    <View style={[s.seg, five && { gap: 0 }, style]}>
+    <View style={[s.seg, crowded && { gap: 0 }, style]}>
       {items.map((it) => {
         const on = it.id === value;
         return (
           <Pressable key={it.id} onPress={() => onChange(it.id)} accessibilityRole="button" accessibilityLabel={it.label}
-            aria-selected={on} style={[s.segItem, tight && { paddingHorizontal: 1 }, five && { flex: Math.max(4, it.label.length) }, on && s.segOn]}>
-            <Text style={[s.segText, tight && { fontSize: 13 }, five && { fontSize: 12.5 }, on && s.segTextOn]} numberOfLines={1}>{it.label}</Text>
+            aria-selected={on} style={[s.segItem, tight && { paddingHorizontal: crowded ? 0 : 1 }, crowded && { flex: Math.max(4, it.label.length) }, on && s.segOn]}>
+            <Text style={[s.segText, tight && { fontSize: crowded ? 12 : 13 }, on && s.segTextOn]} numberOfLines={1}>{it.label}</Text>
           </Pressable>
         );
       })}

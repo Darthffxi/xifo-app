@@ -2,15 +2,12 @@
 // patch notes, who is in the chat room, The Hub, the hardcore hall when it has news, a few links, and a note when a
 // newer version of this app is out.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import Constants from 'expo-constants';
+import { Image, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { ART, Btn, C, F, Pic, T, Win } from './ui';
 import Markdown from './Markdown';
 import { announcements, health, Line } from './stink';
-import { appReleasesApi, getJSON, LINKS, setJSON } from './store';
-import { installUpdate } from './update';
-
-const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
+import { getJSON, LINKS, setJSON } from './store';
+import { APP_VERSION, checkUpdate, installUpdate } from './update';
 
 type Release = { tag: string; date: string; url: string };
 
@@ -36,13 +33,6 @@ function newestNotes(md: string): { title: string; body: string } | null {
   return { title: first.replace(/^##\s*/, ''), body: body.join('\n').trim().slice(0, 6000) };
 }
 
-const newer = (a: string, b: string) => {
-  const pa = a.replace(/^v/, '').split('.').map(Number);
-  const pb = b.replace(/^v/, '').split('.').map(Number);
-  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
-  return false;
-};
-
 export default function NewsScreen({ goChat, goWiki }: { goChat: () => void; goWiki: () => void }) {
   const [banner, setBanner] = useState(0);
   const [release, setRelease] = useState<Release | null>(null);
@@ -65,7 +55,7 @@ export default function NewsScreen({ goChat, goWiki }: { goChat: () => void; goW
     if (cached.release) setRelease(cached.release);
     if (cached.notes) setNotes(cached.notes);
     const [rel, md, count, lines, app] = await Promise.all([
-      getText(LINKS.kitReleases), getText(LINKS.patchNotes), health(), announcements(0), getText(appReleasesApi()),
+      getText(LINKS.kitReleases), getText(LINKS.patchNotes), health(), announcements(0), checkUpdate(),
     ]);
     let r = cached.release;
     try {
@@ -78,11 +68,7 @@ export default function NewsScreen({ goChat, goWiki }: { goChat: () => void; goW
     setNotes(n);
     setPeople(count);
     setHc(lines.slice(-8).reverse());
-    try {
-      const a = JSON.parse(app || 'null');
-      const apk = a?.assets?.find((x: any) => String(x.name).endsWith('.apk'));
-      if (Platform.OS !== 'web' && a?.tag_name && newer(a.tag_name, APP_VERSION)) setAppUpdate({ tag: a.tag_name, url: apk?.browser_download_url || a.html_url });
-    } catch {}
+    setAppUpdate(app && app !== 'error' ? app : null);
     setJSON('news.cache', { release: r, notes: n });
     setLoading(false);
   }, []);

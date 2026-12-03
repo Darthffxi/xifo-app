@@ -1,8 +1,9 @@
-// Is a newer version of this app out? (2026-11-25) Asked of GitHub's newest release of Hurami89/xifo-app. Only the
-// phone app needs it: the PC / Linux app and xiforever.com/app always show the newest version by themselves.
+// Is a newer version of this app out? Polls every repo in LINKS.appRepos (official + private fork) and
+// picks the newest tag. Only the phone app needs it: the PC / Linux app and xiforever.com/app always show
+// the newest version by themselves.
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { appReleasesApi } from './store';
+import { appReleaseApis } from './store';
 
 export const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
 export type Update = { tag: string; url: string };
@@ -14,19 +15,31 @@ export const newer = (a: string, b: string) => {
   return false;
 };
 
-/** The newer release (with its APK link), null when this is the newest, 'error' when GitHub can't be reached. */
+async function fetchLatest(url: string, signal: AbortSignal): Promise<Update | null> {
+  const r = await fetch(url, { signal, headers: { Accept: 'application/vnd.github+json' } });
+  if (!r.ok) return null;
+  const a = await r.json();
+  if (!a?.tag_name) return null;
+  const apk = a.assets?.find((x: { name?: string }) => String(x.name).endsWith('.apk'));
+  return { tag: a.tag_name, url: apk?.browser_download_url || a.html_url };
+}
+
+/** The newer release (with its APK link), null when this is the newest, 'error' when no feed can be reached. */
 export async function checkUpdate(): Promise<Update | null | 'error'> {
   if (Platform.OS === 'web') return null;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 10000);
   try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 10000);
-    const r = await fetch(appReleasesApi(), { signal: ctrl.signal, headers: { Accept: 'application/vnd.github+json' } });
+    const results = await Promise.allSettled(appReleaseApis().map((url) => fetchLatest(url, ctrl.signal)));
     clearTimeout(t);
-    if (!r.ok) return 'error';
-    const a = await r.json();
-    const apk = a?.assets?.find((x: any) => String(x.name).endsWith('.apk'));
-    return a?.tag_name && newer(a.tag_name, APP_VERSION) ? { tag: a.tag_name, url: apk?.browser_download_url || a.html_url } : null;
+    const found: Update[] = [];
+    for (const r of results) if (r.status === 'fulfilled' && r.value) found.push(r.value);
+    if (!found.length) return 'error';
+    let best = found[0];
+    for (const u of found.slice(1)) if (newer(u.tag, best.tag)) best = u;
+    return newer(best.tag, APP_VERSION) ? best : null;
   } catch {
+    clearTimeout(t);
     return 'error';
   }
 }

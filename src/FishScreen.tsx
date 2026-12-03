@@ -76,7 +76,13 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
   const checked = useRef<Record<string, boolean>>({});
   const sendTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => { if (cardsHint) setCards(cardsHint); }, [cardsHint]);
+  // (2026-12-03, VirtualReality: a report counted twice) fresh cards from another tab come with the pending list of the
+  // same /me answer (cached by me()); taking the cards without it left a stale list holding reports the cards include
+  useEffect(() => {
+    if (!cardsHint) return;
+    setCards(cardsHint);
+    cachedMe().then((c) => { if (c) setPending(c.pending || []); }).catch(() => {});
+  }, [cardsHint]);
   useEffect(() => { siteUrl().then(setBase).catch(() => {}); }, []);
   useEffect(() => {
     (async () => {
@@ -120,10 +126,14 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
   // ------------------------------------------------------------------ what the character has right now
   const rank = card?.fishing.rank || 0;
   const cap = (rank + 1) * 100;
-  const pendingFor = pending.filter((p) => p.char === who);
-  const skill = card ? Math.min(cap, Math.max(Math.round(card.fishing.skill * 10) + pendingFor.reduce((n, p) => n + p.skill, 0)
-    + save.unsent.skill + (save.outbox?.skill || 0), save.skillHigh)) : 0;
-  const gil = card ? Math.max(0, card.gil - pendingFor.reduce((n, p) => n + p.gil, 0) - save.unsent.gil - (save.outbox?.gil || 0)) : 0;
+  // (2026-12-03, VirtualReality) each report counts once: the pending list without repeats, and the outbox only while
+  // xiforever.com doesn't list it yet. The shown skill is the card's plus what is on its way, never a remembered high
+  // (save.skillHigh kept an inflated total for good).
+  const pendingFor = pending.filter((p, i) => p.char === who && pending.findIndex((q) => q.id === p.id) === i);
+  const outbox = save.outbox && !pendingFor.some((p) => p.id === save.outbox!.id) ? save.outbox : null;
+  const skill = card ? Math.min(cap, Math.round(card.fishing.skill * 10) + pendingFor.reduce((n, p) => n + p.skill, 0)
+    + save.unsent.skill + (outbox?.skill || 0)) : 0;
+  const gil = card ? Math.max(0, card.gil - pendingFor.reduce((n, p) => n + p.gil, 0) - save.unsent.gil - (outbox?.gil || 0)) : 0;
   const rods = useMemo(() => E.rodsFor((card?.fishing.rods || []).map((r) => r.id)), [card]);
   const equipped = (slot: number) => card?.equip.find((e) => e.slot === slot)?.id;      // the game's Range / Ammo slots
   const rod = rods.find((r) => r.id === save.rod) || rods.find((r) => r.id === equipped(2)) || rods[0];
@@ -178,7 +188,8 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
     const res = await sendReport(out);
     if (res.ok) {
       update((d) => { if (d.outbox?.id === out.id) d.outbox = null; });
-      setPending((p) => [...p, { id: out.id, char: out.char, made: Date.now() / 1000, count: out.catches.reduce((n, c) => n + c.count, 0), skill: out.skill, gil: out.gil }]);
+      setPending((p) => p.some((x) => x.id === out.id) ? p   // (2026-12-03) a /me answer may already list it
+        : [...p, { id: out.id, char: out.char, made: Date.now() / 1000, count: out.catches.reduce((n, c) => n + c.count, 0), skill: out.skill, gil: out.gil }]);
       setSending('Sent: it arrives at your next PLAY.');
     } else {
       setSending(res.offline ? 'Offline: your catches are kept and sent later.' : res.error || 'Not sent yet.');

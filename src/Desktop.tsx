@@ -16,6 +16,7 @@ import FishScreen from './FishScreen';
 import VenturesScreen from './VenturesScreen';
 import WeatherScreen from './WeatherScreen';
 import TetraScreen from './TetraScreen';
+import CrystalBoyScreen from './CrystalBoyScreen';
 import type { Card } from './armory';
 import { ART, Btn, F, Field, Icon, IconBtn, IconName, Seg, T } from './ui';
 import { TH, THEMES, ThemeName } from './theme';
@@ -24,12 +25,15 @@ import { APP_VERSION, checkUpdate, installUpdate, Update } from './update';
 import { setFx, setMusic, useSound } from './sfx';
 
 type Tab = 'home' | 'chat' | 'play' | 'wiki' | 'me';
-type Game = 'fish' | 'vent' | 'tm' | 'wx';
+type Game = 'fish' | 'vent' | 'tm' | 'wx' | 'cb';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' }, { id: 'chat', label: 'Chat', icon: 'chat' }, { id: 'play', label: 'Play', icon: 'play' },
   { id: 'wiki', label: 'Wiki', icon: 'book' }, { id: 'me', label: 'Me', icon: 'person' },
 ];
-const GAMES: { id: Game; label: string }[] = [{ id: 'fish', label: 'Fishing' }, { id: 'vent', label: 'Ventures' }, { id: 'tm', label: 'Cards' }, { id: 'wx', label: 'Weather' }];
+const GAMES: { id: Game; label: string }[] = [
+  { id: 'fish', label: 'Fishing' }, { id: 'vent', label: 'Ventures' }, { id: 'cb', label: 'Crystal' },
+  { id: 'tm', label: 'Cards' }, { id: 'wx', label: 'Weather' },
+];
 const TITLE: Record<Tab, string> = { home: 'XI: Forever Offline', chat: 'Stinkshell chat', play: '', wiki: 'Wiki', me: 'My characters' };
 const WIDE = Platform.OS === 'web';
 
@@ -170,6 +174,7 @@ export default function Desktop() {
           <View style={hide(tab === 'home')}><NewsScreen goChat={() => go('chat')} goWiki={() => go('wiki')} /></View>
           {seen.fish && <View style={hide(playing('fish'))}><FishScreen cardsHint={cards} goMe={() => go('me')} active={playing('fish')} /></View>}
           {seen.vent && <View style={hide(playing('vent'))}><VenturesScreen active={playing('vent')} /></View>}
+          {seen.cb && <View style={hide(playing('cb'))}><CrystalBoyScreen cardsHint={cards} goMe={() => go('me')} active={playing('cb')} /></View>}
           {seen.tm && <View style={hide(playing('tm'))}><TetraScreen active={playing('tm')} goMe={() => go('me')} /></View>}
           {seen.wx && <View style={hide(playing('wx'))}><WeatherScreen active={playing('wx')} /></View>}
           {seen.me && <View style={hide(tab === 'me')}><MeScreen onCards={setCards} /></View>}

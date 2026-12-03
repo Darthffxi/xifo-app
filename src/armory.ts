@@ -15,6 +15,8 @@ export type Card = {
   _vis: 'public' | 'link' | 'hidden'; _synced: number; _link: string;
   // (2026-11-25) Tetra Master: unlocked at Luto Mewrilah, the in-game collection (hidden numbers too) and deck
   tetra?: { unlocked: boolean; cards: TmCard[]; deck: number[]; gilRate: number };
+  // (2026-12-03) Crystal Boy: handheld + owned cartridges in the bags
+  crystalboy?: { device: boolean; carts: { id: number; name: string }[] };
 };
 export type TmCard = { uid: number; id: number; type: 'P' | 'M' | 'X' | 'A'; arrows: number; atk: number; pdef: number; mdef: number };
 export type Pending = { id: string; char: string; made: number; count: number; skill: number; gil: number;

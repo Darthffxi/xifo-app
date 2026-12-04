@@ -10,6 +10,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Btn, C, F, Pane, Seg, Strip, T, Win } from './ui';
 import { faceOf } from './faces';
 import { Card, cachedMe, me, newId, Pending, Report, sendReport, siteUrl, spentElsewhere } from './armory';
+import ToolGear from './ToolGear';
+import { Bonus, NO_BONUS } from './toolgear';
 import { ItemIcon, PairBox } from './MeScreen';
 import { getJSON, LINKS, setJSON } from './store';
 import * as E from './fishing/engine';
@@ -51,6 +53,7 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
   const [who, setWho] = useState<string | null>(null);
   const [save, setSave] = useState<Save>(fresh());
   const [craftGil, setCraftGil] = useState(0);    // (2026-12-03) what Craftzilla spent here and hasn't been listed yet
+  const [gear, setGear] = useState<Bonus>(NO_BONUS);  // (2026-12-04) fishing gear worn here (ToolGear)
   const lastMe = useRef(0);
   const [view, setView] = useState<'spot' | 'where' | 'shop' | 'log'>('where');
   const [region, setRegion] = useState<string | null>(null);
@@ -236,6 +239,9 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
   // What the loop needs, as it is now (the loop runs in timers across renders).
   const live = useRef({ spot, rod, bait: baitSel, skill, rank, cap, city: !!zone?.city, rate: card?.fishing.rate ?? 1 });
   live.current = { spot, rod, bait: baitSel, skill, rank, cap, city: !!zone?.city, rate: card?.fishing.rate ?? 1 };
+  // (2026-12-04) the skill the bite, the fight and "too big" use: the real level plus fishing gear (skill-ups stay real)
+  const gearRef = useRef(0);
+  gearRef.current = gear.fish;
   const later = (fn: () => void, ms: number) => {
     const t = setTimeout(() => { timers.current.delete(t); fn(); }, ms);
     timers.current.add(t);
@@ -279,7 +285,7 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
     if (E.fatigueNow(s.daily).count >= E.DAILY_CATCHES) {
       return stopAuto(`${who} is worn out from fishing (${E.DAILY_CATCHES} catches). Rested in ${E.restText(s.daily)}.`);
     }
-    const r = E.autoCast(L.spot, L.bait.bait, Math.floor(L.skill / 10), L.rod);
+    const r = E.autoCast(L.spot, L.bait.bait, Math.floor(L.skill / 10) + gearRef.current, L.rod);
     const wait = E.waitSeconds();
     update((d) => { if (d.auto) d.auto.at = Date.now(); });
     setSession((x) => ({ ...x, casts: x.casts + 1 }));
@@ -313,7 +319,7 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
   const playFight = (r: Exclude<E.AutoResult, { kind: 'nothing' }>) => {
     const L = live.current;
     const pulls = r.kind === 'caught' || r.tired;                 // the fish tires (a too-big one still gets off at the end)
-    const p = E.fightParams(r.fish, L.rod!, Math.floor(L.skill / 10), r.kind === 'caught' && r.critical);
+    const p = E.fightParams(r.fish, L.rod!, Math.floor(L.skill / 10) + gearRef.current, r.kind === 'caught' && r.critical);
     const started = Date.now();
     let arrowAt = started + p.every * 1000;
     let answerAt = 0;
@@ -462,7 +468,7 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
         t = (end - startMs) / 1000;
         continue;
       }
-      const r = E.autoCast(L.spot, b.bait, Math.floor(skillT / 10), L.rod);
+      const r = E.autoCast(L.spot, b.bait, Math.floor(skillT / 10) + gearRef.current, L.rod);
       t += E.castSeconds(r);
       if (t > seconds) break;
       casts++;
@@ -541,7 +547,7 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
         ))}
       </ScrollView>
       <View style={st.stats}>
-        <Stat label="Fishing" value={`${(skill / 10).toFixed(1)}`} sub={`cap ${cap / 10} · ${RANKS[rank]}`} />
+        <Stat label="Fishing" value={`${(skill / 10).toFixed(1)}`} sub={`cap ${cap / 10} · ${RANKS[rank]}${gear.fish ? ` · +${gear.fish} gear` : ''}`} />
         <Stat label="Gil" value={gil.toLocaleString()} />
         <Stat label="Caught" value={String(save.total)} sub={sending ? '' : undefined} />
       </View>
@@ -695,6 +701,7 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
                 )) : <T style={[st.rowSub, { padding: 8 }]}>No bait left. Visit the Tackle Shop.</T>}
               </View>
             ) : null}
+            <ToolGear game="fish" card={card} base={base} crafts={[]} locked={auto} onBonus={setGear} />
           </View>
           <View style={st.autoBox}>
             <View style={{ flex: 1 }}>

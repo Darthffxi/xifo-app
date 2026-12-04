@@ -12,6 +12,8 @@ import { AppState, Image, Pressable, ScrollView, StyleSheet, View } from 'react-
 import { Btn, C, F, Field, Pane, Strip, T, Win } from './ui';
 import { faceOf } from './faces';
 import { Card, cachedMe, CraftPart, me, newId, Pending, Report, sendReport, siteUrl, spentElsewhere } from './armory';
+import ToolGear from './ToolGear';
+import { Bonus, NO_BONUS } from './toolgear';
 import { ItemIcon, PairBox } from './MeScreen';
 import { getJSON, LINKS, setJSON } from './store';
 import * as E from './crafting/engine';
@@ -117,6 +119,8 @@ export default function CraftScreen({ cardsHint, goMe, active = true }: { cardsH
 
   // ------------------------------------------------------------------ what the character has right now
   const pendingFor = pending.filter((p, i) => p.char === who && pending.findIndex((q) => q.id === p.id) === i);
+  // (2026-12-04) crafting gear worn here (ToolGear): skill for the odds, guild rings
+  const [gear, setGear] = useState<Bonus>(NO_BONUS);
   // (2026-12-03, Hurami: Fish and Craft showed different gil) bait bought in Fish and not listed by xiforever.com yet
   const [fishGil, setFishGil] = useState(0);
   const listedIds = pendingFor.map((p) => p.id).join(',');
@@ -150,8 +154,9 @@ export default function CraftScreen({ cardsHint, goMe, active = true }: { cardsH
     Object.entries(s.bench.used).forEach(([id, n]) => { bags[Number(id)] = (bags[Number(id)] || 0) - n; });
     Object.keys(bags).forEach((id) => { if (bags[Number(id)] <= 0) delete bags[Number(id)]; });
     const gil = Math.max(0, card.gil - pendingFor.reduce((n, p) => n + p.gil, 0) - (outbox?.craft?.gil || 0) - s.bench.gil - fishGil);
-    return { world, skills: { skill, rank }, keys: card.craft.keys, bags, gil, bench: JSON.parse(JSON.stringify(s.bench)), rebuy: s.rebuy, keep: s.keep };
-  }, [card, pendingFor, outbox, world, fishGil]);
+    return { world, skills: { skill, rank, bonus: gear.craft, ring: gear.ring }, keys: card.craft.keys, bags, gil,
+      bench: JSON.parse(JSON.stringify(s.bench)), rebuy: s.rebuy, keep: s.keep };
+  }, [card, pendingFor, outbox, world, fishGil, gear]);
   const now = sessionOf(save);
   const recipe = save.recipe ? E.RECIPE[save.recipe] || null : null;
   const live = useRef({ sessionOf, recipe, who });
@@ -488,6 +493,7 @@ export default function CraftScreen({ cardsHint, goMe, active = true }: { cardsH
         <Stat label="Gil" value={x.gil.toLocaleString()} />
         <Stat label="Crafted" value={String(save.total)} sub={save.total ? `${save.hq} HQ · ${save.breaks} failed` : undefined} />
       </View>
+      <ToolGear game="craft" card={card} base={base} crafts={E.CRAFTS} locked={!!running} onBonus={setGear} />
       <Win title={recipe ? `${recipe.name}${recipe.qty[0] > 1 ? ` x${recipe.qty[0]}` : ''}` : 'Craftzilla'} style={{ marginTop: 10 }}
         right={<Btn small label="Recipes ›" onPress={() => setView('recipes')} style={st.headBtn} />}>
         <Scene phase={phase} element={recipe ? E.elementOf(crystal) : 6} start={running?.at || 0} seconds={E.CRAFT_SECONDS} burst={burst} active={active} />
@@ -503,7 +509,7 @@ export default function CraftScreen({ cardsHint, goMe, active = true }: { cardsH
                 backgroundColor: E.ELEMENT_COLORS[E.elementOf(crystal)] }]} /></View>
               <T style={st.left}>{running ? `${left}s` : `${E.CRAFT_SECONDS}s`}</T>
             </View>
-            <T style={st.note}>{recipe.skills.map(([c, lv]) => `${E.CRAFTS[c]} ${lv} (you ${E.fmtSkill(x.skills.skill[c])})`).join(' · ')}
+            <T style={st.note}>{recipe.skills.map(([c, lv]) => `${E.CRAFTS[c]} ${lv} (you ${E.fmtSkill(x.skills.skill[c])}${gear.craft[c] ? ` +${gear.craft[c]} gear` : ''})`).join(' · ')}
               {o ? ` · success ${Math.round(o.success)}%${o.hq ? ` · HQ ${o.hq < 10 ? o.hq.toFixed(1) : Math.round(o.hq)}%` : ''}` : ''}</T>
             {why ? <T style={[st.note, { color: C.feedBad }]}>Can't be made: {WHY[why]}{why === 'key' ? ` (${E.KEY_ITEMS[String(recipe.ki)] || 'key item'})` : ''}.</T> : null}
             <View style={st.tools}>

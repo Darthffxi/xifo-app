@@ -19,7 +19,12 @@ export type Outcome = 'fail' | 'nq' | 'hq1' | 'hq2' | 'hq3';
 /** What the launcher's card says about the world and the character's rules (card.craft). */
 export type World = { rate: number; hq: number; cap: number; spec: number; modern: boolean; tags: number[]; ahRate: number; ah: boolean };
 export const DEFAULT_WORLD: World = { rate: 1, hq: 1, cap: 600, spec: 3200, modern: false, tags: [0, 1, 2, 3], ahRate: 1, ah: true };
-export type Skills = { skill: number[]; rank: number[] };       // tenths (603 = 60.3) and guild rank, by craft 0-7
+export type Skills = { skill: number[]; rank: number[];          // tenths (603 = 60.3) and guild rank, by craft 0-7
+  // (2026-12-04) gear worn on the Craft tab (src/toolgear.ts): whole skill points by craft, as the game adds them to the
+  // skill a recipe is measured against (not to skill-ups); a guild craft ring in that craft: +1% success, no HQ
+  bonus?: number[]; ring?: boolean[] };
+/** The skill a recipe is measured against: the real skill plus gear (tenths). */
+export const skillFor = (s: Skills, c: number) => s.skill[c] + 10 * (s.bonus?.[c] || 0);
 
 type RawItem = [string, number, number, number, number, number];
 type RawRecipe = [number, number, [number, number][], number, number[], number[], number[], number];
@@ -69,17 +74,19 @@ const HQ_CHANCE = [0, 1.5625, 6.25, 25, 50];
 export const hqChance = (tier: number, world: World) => Math.min(HQ_CHANCE[tier] * world.hq, 80);
 
 /** The server refuses a recipe more than 15 levels above any of its crafts. */
-export const skillOk = (r: Recipe, s: Skills) => r.skills.every(([c, lv]) => s.skill[c] >= lv * 10 - 150);
+export const skillOk = (r: Recipe, s: Skills) => r.skills.every(([c, lv]) => skillFor(s, c) >= lv * 10 - 150);
 
 /** The recipe's worst success chance and its HQ chance, for showing (percent). */
 export function odds(r: Recipe, s: Skills, world: World): { success: number; hq: number; tier: number } {
   let success = 100, tier = 4;
+  let ring = false;
   r.skills.forEach(([c, lv]) => {
-    const d = difficulty(lv, s.skill[c]);
-    success *= successRate(d) / 100;
+    const d = difficulty(lv, skillFor(s, c));
+    success *= Math.min(99, successRate(d) + (s.ring?.[c] ? 1 : 0)) / 100;
     tier = Math.min(tier, hqTier(d));
+    if (s.ring?.[c]) ring = true;
   });
-  return { success, hq: hqChance(tier, world), tier };
+  return { success, hq: ring ? 0 : hqChance(tier, world), tier: ring ? 0 : tier };
 }
 
 /** One synthesis: breaks are checked per craft involved, in craft order (the first one that fails is the failing skill). */
@@ -87,10 +94,11 @@ export function rollSynth(r: Recipe, s: Skills, world: World, rng: Rng = Math.ra
   let tier = 4, canHq = true;
   const order = [...r.skills].sort((a, b) => a[0] - b[0]);
   for (const [c, lv] of order) {
-    const d = difficulty(lv, s.skill[c]);
+    const d = difficulty(lv, skillFor(s, c));
     if (d >= 1) canHq = false;
+    if (s.ring?.[c]) canHq = false;
     tier = Math.min(tier, hqTier(d));
-    if (rng() * 100 > successRate(d)) return { outcome: 'fail', failCraft: c };
+    if (rng() * 100 > Math.min(99, successRate(d) + (s.ring?.[c] ? 1 : 0))) return { outcome: 'fail', failCraft: c };
   }
   if (!canHq) return { outcome: 'nq', failCraft: -1 };
   if (rng() * 100 > hqChance(tier, world)) return { outcome: 'nq', failCraft: -1 };

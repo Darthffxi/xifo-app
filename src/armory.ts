@@ -19,6 +19,8 @@ export type Card = {
   // crafting rules (skill-up and HQ rates, the specialization cap and points, content switched on, auction house)
   craft?: { bags: [number, number][]; keys: number[]; rate: number; hq: number; cap: number; spec: number; modern: boolean;
     tags: string[]; ahRate: number; ah: boolean };
+  // (2026-12-04) the fishing and crafting gear the character owns in the game (src/toolgear.ts): worn on Fish and Craft
+  tools?: number[];
 };
 /** Crafting done in the app, as it is sent: results on their way home, the character's own materials used, skill gained
  *  (tenths, by craft name; negative when the specialization rule took it), gil spent in the shop, how many crafts. */

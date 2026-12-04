@@ -42,6 +42,11 @@
    "group": "Playing"
   },
   {
+   "id": "craftzilla",
+   "title": "Craftzilla",
+   "group": "Playing"
+  },
+  {
    "id": "stinkshell",
    "title": "Stinkshell chat",
    "group": "Extras"

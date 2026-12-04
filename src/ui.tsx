@@ -102,14 +102,16 @@ export function Seg<K extends string>({ items, value, onChange, style }: {
 }) {
   // (2026-11-28) four games on Play (Weather joined): a little tighter so "Ventures" still fits on a 360-wide phone
   const tight = items.length > 3;
+  // (2026-12-03) five games (Craftzilla joined): smaller letters and no gap, and a longer name gets a wider share
+  const five = items.length > 4;
   return (
-    <View style={[s.seg, style]}>
+    <View style={[s.seg, five && { gap: 0 }, style]}>
       {items.map((it) => {
         const on = it.id === value;
         return (
           <Pressable key={it.id} onPress={() => onChange(it.id)} accessibilityRole="button" accessibilityLabel={it.label}
-            aria-selected={on} style={[s.segItem, tight && { paddingHorizontal: 1 }, on && s.segOn]}>
-            <Text style={[s.segText, tight && { fontSize: 13 }, on && s.segTextOn]} numberOfLines={1}>{it.label}</Text>
+            aria-selected={on} style={[s.segItem, tight && { paddingHorizontal: 1 }, five && { flex: Math.max(4, it.label.length) }, on && s.segOn]}>
+            <Text style={[s.segText, tight && { fontSize: 13 }, five && { fontSize: 12.5 }, on && s.segTextOn]} numberOfLines={1}>{it.label}</Text>
           </Pressable>
         );
       })}

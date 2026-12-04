@@ -1,0 +1,599 @@
+// CRAFTING (Play tab): Craftzilla, a crafting simulator joined to your character (2026-12-03, the user: "like fishing
+// except you can craft things using items in your inventory ... buy more from the auction house / guild shops in app ...
+// auto craft ... auto rebuy ... each craft should take 30 seconds, use only available in-game recipes ... skill gain
+// match in game"). Pick one of your characters and a real recipe; Biscuit works the crystal for 30 seconds and the
+// server's own rules decide the result (src/crafting/engine.ts). Materials come from the character's carried bags and
+// from the shelf here (things bought or kept in the app). Results, materials used, skill-ups and gil spent are sent to
+// xiforever.com and arrive with the character at the launcher's next PLAY (delivery box, skills, bags, gil).
+// With Auto on it keeps crafting; while the app is closed that time is crafted when it opens again (at most
+// E.CATCHUP_HOURS, until the materials or the gil run out).
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Btn, C, F, Field, Pane, Strip, T, Win } from './ui';
+import { faceOf } from './faces';
+import { Card, cachedMe, CraftPart, me, newId, Pending, Report, sendReport, siteUrl } from './armory';
+import { ItemIcon, PairBox } from './MeScreen';
+import { getJSON, LINKS, setJSON } from './store';
+import * as E from './crafting/engine';
+import Scene, { Burst, Phase } from './crafting/Scene';
+import { sfx } from './sfx';
+
+const RANKS = ['Amateur', 'Recruit', 'Initiate', 'Novice', 'Apprentice', 'Journeyman', 'Craftsman', 'Artisan', 'Adept', 'Veteran', 'Expert'];
+const WHY: Record<string, string> = { content: "that content is switched off in your world", key: 'it needs a guild key item you do not have',
+  skill: 'it is more than 15 levels above your skill', rare: 'you already have that Rare item', materials: 'the materials ran out',
+  gil: 'the gil ran out' };
+
+type Run = { at: number; recipe: number; auto: boolean };
+type Save = {
+  bench: E.Bench;
+  outbox: Report | null;                 // a report being sent (kept until xiforever.com has it)
+  recipe: number | null; tab: number;
+  run: Run | null;                       // the craft on the bench: when it began (for the catch-up) and whether Auto is on
+  rebuy: boolean; keep: boolean;
+  total: number; hq: number; breaks: number;
+};
+const fresh = (): Save => ({ bench: E.freshBench(), outbox: null, recipe: null, tab: 0, run: null, rebuy: false, keep: false, total: 0, hq: 0, breaks: 0 });
+type Line = { id: number; text: string; kind?: 'good' | 'bad' | 'skill' | 'info' };
+
+const partOf = (b: E.Bench): CraftPart => ({
+  n: b.n, gil: b.gil,
+  made: Object.entries(b.made).map(([id, n]) => ({ item: Number(id), count: n })),
+  used: Object.entries(b.used).map(([id, n]) => ({ item: Number(id), count: n })),
+  skills: Object.fromEntries(b.skill.map((v, i) => [E.CRAFTS[i], v]).filter(([, v]) => v !== 0)),
+});
+const hasWork = (b: E.Bench) => b.n > 0 || b.gil > 0 || Object.keys(b.made).length > 0 || Object.keys(b.used).length > 0 || b.skill.some((v) => v !== 0);
+
+export default function CraftScreen({ cardsHint, goMe, active = true }: { cardsHint: Card[] | null; goMe: () => void; active?: boolean }) {
+  const [cards, setCards] = useState<Card[] | null>(cardsHint);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [unpaired, setUnpaired] = useState(false);
+  const [who, setWho] = useState<string | null>(null);
+  const [save, setSave] = useState<Save>(fresh());
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [view, setView] = useState<'bench' | 'recipes' | 'shelf'>('bench');
+  const [lines, setLines] = useState<Line[]>([]);
+  const [base, setBase] = useState(LINKS.website);
+  const [sending, setSending] = useState('');
+  const [burst, setBurst] = useState<Burst>(null);
+  const [tick, setTick] = useState(0);
+  const [find, setFind] = useState('');
+  const [all, setAll] = useState(false);
+  const saveRef = useRef<Save>(save);
+  const saveFor = useRef<string | null>(null);     // whose save saveRef holds (timers and the sender outlive a render)
+  const lineId = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sendTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastMe = useRef(0);
+
+  const refresh = useCallback(async () => {
+    lastMe.current = Date.now();
+    const out = await me();
+    if (out.unpaired) setUnpaired(true);
+    if (out.cards) { setCards(out.cards); setPending(out.pending || []); setUnpaired(false); }
+    return out;
+  }, []);
+  useEffect(() => {
+    if (!cardsHint) return;
+    setCards(cardsHint);
+    cachedMe().then((c) => { if (c) setPending(c.pending || []); }).catch(() => {});
+  }, [cardsHint]);
+  useEffect(() => { siteUrl().then(setBase).catch(() => {}); }, []);
+  useEffect(() => {
+    (async () => {
+      const cached = await cachedMe();
+      if (cached && !cards) { setCards(cached.cards); setPending(cached.pending); }
+      const out = await refresh();
+      setWho((w) => w || (out.cards || cached?.cards || [])[0]?.name || null);
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // the character changes in the game: a fresh card each time this screen comes up (at most once a minute)
+  useEffect(() => { if (active && Date.now() - lastMe.current > 60000) refresh(); }, [active, refresh]);
+
+  useEffect(() => {
+    if (!who) return;
+    setLoadedFor(null);
+    saveFor.current = null;
+    (async () => {
+      const got = await getJSON<Save>('craft.' + who, fresh());
+      const s: Save = { ...fresh(), ...got, bench: { ...E.freshBench(), ...(got.bench || {}) } };
+      saveRef.current = s;
+      saveFor.current = who;
+      setSave(s);
+      setLines([]);
+      setLoadedFor(who);
+    })();
+  }, [who]);
+
+  const card = cards?.find((c) => c.name === who) || null;
+  const update = (fn: (s: Save) => void) => {
+    if (!saveFor.current) return;                  // between two characters: nothing of the old one is written to the new
+    const s: Save = JSON.parse(JSON.stringify(saveRef.current));
+    fn(s);
+    saveRef.current = s;
+    setSave(s);
+    setJSON('craft.' + saveFor.current, s);
+  };
+  const say = (text: string, kind?: Line['kind']) => setLines((l) => [...l.slice(-40), { id: ++lineId.current, text, kind }]);
+
+  // ------------------------------------------------------------------ what the character has right now
+  const pendingFor = pending.filter((p, i) => p.char === who && pending.findIndex((q) => q.id === p.id) === i);
+  const outbox = save.outbox && !pendingFor.some((p) => p.id === save.outbox!.id) ? save.outbox : null;
+  const mode = card?.hardcore?.mode || 0;
+  const world: E.World = useMemo(() => {
+    const c = card?.craft;
+    if (!c) return E.DEFAULT_WORLD;
+    return { rate: c.rate, hq: c.hq, cap: c.cap, spec: c.spec, modern: c.modern, ahRate: c.ahRate,
+      tags: [0, ...c.tags.map((t) => E.TAGS.indexOf(t)).filter((i) => i > 0)], ah: c.ah && !(mode >= 1 && mode <= 3) };
+  }, [card, mode]);
+  /** Everything the engine needs, as it is this moment (the card, less what is on its way and what the bench holds). */
+  const sessionOf = useCallback((s: Save): E.Session | null => {
+    if (!card?.craft) return null;
+    const parts: CraftPart[] = pendingFor.map((p) => p.craft).filter(Boolean) as CraftPart[];
+    if (outbox?.craft) parts.push(outbox.craft);
+    const skill = E.CRAFTS.map((name, i) => Math.round((card.crafts[name]?.skill || 0) * 10)
+      + parts.reduce((n, p) => n + (p.skills[name] || 0), 0) + s.bench.skill[i]);
+    const rank = E.CRAFTS.map((name) => card.crafts[name]?.rank || 0);
+    const bags: Record<number, number> = {};
+    card.craft.bags.forEach(([id, n]) => { bags[id] = (bags[id] || 0) + n; });
+    parts.forEach((p) => p.used.forEach((u) => { bags[u.item] = (bags[u.item] || 0) - u.count; }));
+    Object.entries(s.bench.used).forEach(([id, n]) => { bags[Number(id)] = (bags[Number(id)] || 0) - n; });
+    Object.keys(bags).forEach((id) => { if (bags[Number(id)] <= 0) delete bags[Number(id)]; });
+    const gil = Math.max(0, card.gil - pendingFor.reduce((n, p) => n + p.gil, 0) - (outbox?.craft?.gil || 0) - s.bench.gil);
+    return { world, skills: { skill, rank }, keys: card.craft.keys, bags, gil, bench: JSON.parse(JSON.stringify(s.bench)), rebuy: s.rebuy, keep: s.keep };
+  }, [card, pendingFor, outbox, world]);
+  const now = sessionOf(save);
+  const recipe = save.recipe ? E.RECIPE[save.recipe] || null : null;
+  const live = useRef({ sessionOf, recipe, who });
+  live.current = { sessionOf, recipe, who };
+
+  // ------------------------------------------------------------------ sending to the character
+  const flush = useCallback(async () => {
+    const s = saveRef.current;
+    const name = saveFor.current;
+    if (!name || (!s.outbox && !hasWork(s.bench))) return;
+    if (!s.outbox) {
+      update((d) => {
+        d.outbox = { id: newId(), char: name, catches: [], skill: 0, gil: 0, gilFound: 0, bait: [], craft: partOf(d.bench) };
+        d.bench = { ...E.freshBench(), stock: d.bench.stock };
+      });
+    }
+    const out = saveRef.current.outbox!;
+    setSending('Sending to your character...');
+    const res = await sendReport(out);
+    if (res.ok) {
+      update((d) => { if (d.outbox?.id === out.id) d.outbox = null; });
+      setPending((p) => p.some((x) => x.id === out.id) ? p
+        : [...p, { id: out.id, char: out.char, made: Date.now() / 1000, count: 0, skill: 0, gil: out.craft?.gil || 0, craft: out.craft }]);
+      setSending('Sent: it arrives at your next PLAY.');
+    } else {
+      setSending(res.offline ? 'Offline: your crafts are kept and sent later.' : res.error || 'Not sent yet.');
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const soon = () => {
+    if (sendTimer.current) clearTimeout(sendTimer.current);
+    sendTimer.current = setTimeout(flush, 15000);
+  };
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st0) => { if (st0 !== 'active') flush(); });
+    const t = setInterval(flush, 120000);
+    return () => { sub.remove(); clearInterval(t); };
+  }, [flush]);
+
+  // ------------------------------------------------------------------ crafting
+  /** Put a finished step into the save and say what happened. Returns false when it could not be made. */
+  const settle = (r: E.Recipe, x: E.Session, step: E.Step, quiet = false): boolean => {
+    if (!step.ok) return false;
+    update((d) => {
+      d.bench = x.bench;
+      d.total += 1;
+      if (step.outcome === 'fail') d.breaks += 1;
+      else if (step.outcome !== 'nq') d.hq += 1;
+    });
+    if (quiet) return true;
+    step.bought.forEach((b) => say(`Bought ${b.n} ${E.itemName(b.id)} for ${(b.n * b.price).toLocaleString()} gil (${b.source === 'ah' ? 'auction house' : 'shop'}).`, 'info'));
+    if (step.outcome === 'fail') {
+      const lost: Record<number, number> = {};
+      step.lost.forEach((id) => { lost[id] = (lost[id] || 0) + 1; });
+      const list = Object.entries(lost).map(([id, n]) => `${n} ${E.itemName(Number(id))}`).join(', ');
+      say(`The synthesis failed. ${list ? `Lost: ${list}.` : 'Only the crystal was lost.'}`, 'bad');
+      sfx('lost');
+    } else {
+      const hq = step.outcome !== 'nq';
+      say(`${hq ? 'High quality! ' : ''}Made ${step.qty} ${E.itemName(step.item)}${x.keep ? ' (kept on the shelf)' : ''}.`, 'good');
+      sfx(hq ? 'gold' : 'catch');
+    }
+    step.ups.forEach((u) => {
+      const total = x.skills.skill[u.craft];
+      if (u.amount > 0) {
+        say(`${E.CRAFTS[u.craft]} skill rises ${E.fmtSkill(u.amount)} (${E.fmtSkill(total)}).`, 'skill');
+        if (Math.floor(total / 10) > Math.floor((total - u.amount) / 10)) { say(`${E.CRAFTS[u.craft]} reaches level ${Math.floor(total / 10)}!`, 'skill'); sfx('levelup'); }
+        else sfx('skill', 0.6);
+        if (total >= (x.skills.rank[u.craft] + 1) * 100) say(`${E.CRAFTS[u.craft]} is at your guild rank's cap. Pass the guild's test in the game to go on.`, 'info');
+      } else {
+        say(`${E.CRAFTS[u.craft]} skill falls ${E.fmtSkill(-u.amount)} (crafting specialization).`, 'bad');
+      }
+    });
+    const [item] = step.outcome === 'fail' ? [0] : [step.item];
+    setBurst({ at: Date.now(), kind: step.outcome === 'fail' ? 'fail' : step.outcome === 'nq' ? 'nq' : 'hq',
+      icon: item ? `${base}/armory/icon/${item}.png` : undefined,
+      label: step.outcome === 'fail' ? undefined : `${step.outcome === 'nq' ? '' : 'HQ! '}${E.itemName(step.item)}${step.qty > 1 ? ` x${step.qty}` : ''}` });
+    return true;
+  };
+
+  const stop = (text?: string) => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    if (saveRef.current.run) update((d) => { d.run = null; });
+    if (text) say(text, 'info');
+    setTick((n) => n + 1);
+  };
+
+  const finish = () => {
+    timer.current = null;
+    const s = saveRef.current;
+    const run = s.run;
+    const r = run ? E.RECIPE[run.recipe] : null;
+    const x = live.current.sessionOf(s);
+    if (!run || !r || !x) return stop();
+    const step = E.craftOnce(r, x);
+    if (!settle(r, x, step)) return stop(`Crafting stopped: ${WHY[(step as any).why] || 'it cannot be made'}.`);
+    soon();
+    if (run.auto) begin(r, true); else stop();
+  };
+
+  /** Start one craft (30 seconds). Nothing is used until it finishes. */
+  const begin = (r: E.Recipe, auto: boolean) => {
+    const x = live.current.sessionOf(saveRef.current);
+    if (!x) return;
+    const why = E.blocked(r, x.skills, x.world, x.keys, (id) => E.holding(x, id) + (x.bench.made[id] || 0));
+    const short = E.shortFor(r, x);
+    const stuck = why || (short.missing.length && (!x.rebuy || short.cost === Infinity) ? 'materials' : short.cost > x.gil ? 'gil' : null);
+    if (stuck) return stop(`Can't craft ${r.name}: ${WHY[stuck]}.`);
+    update((d) => { d.run = { at: Date.now(), recipe: r.id, auto }; });
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(finish, E.CRAFT_SECONDS * 1000);
+    sfx('cast', 0.5);
+    setTick((n) => n + 1);
+  };
+
+  /** A craft was on the bench while the app was away: finish it, and with Auto on craft the time that passed. */
+  const resume = () => {
+    const s = saveRef.current;
+    const run = s.run;
+    const r = run ? E.RECIPE[run.recipe] : null;
+    if (!run || !r) return;
+    const elapsed = Date.now() - run.at;
+    if (elapsed < E.CRAFT_SECONDS * 1000) {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(finish, E.CRAFT_SECONDS * 1000 - elapsed);
+      return;
+    }
+    const x = live.current.sessionOf(s);
+    if (!x) return;
+    if (!run.auto) { finish(); return; }
+    const before = [...x.skills.skill];
+    const got = E.catchUp(r, x, run.at, Date.now());
+    const made: Record<number, number> = {};
+    let hq = 0, breaks = 0, spent = 0;
+    got.steps.forEach((st0) => {
+      if (st0.outcome === 'fail') breaks += 1; else { made[st0.item] = (made[st0.item] || 0) + st0.qty; if (st0.outcome !== 'nq') hq += 1; }
+      st0.bought.forEach((b) => { spent += b.n * b.price; });
+    });
+    update((d) => { d.bench = x.bench; d.total += got.steps.length; d.hq += hq; d.breaks += breaks; });
+    const mins = Math.round(Math.min(elapsed, E.CATCHUP_HOURS * 3600000) / 60000);
+    const list = Object.entries(made).map(([id, n]) => `${n} ${E.itemName(Number(id))}`).join(', ');
+    say(`While you were away (${mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`}): ${got.steps.length} crafts`
+      + `${list ? `, made ${list}` : ''}${hq ? ` (${hq} high quality)` : ''}${breaks ? `, ${breaks} failed` : ''}${spent ? `, ${spent.toLocaleString()} gil spent` : ''}.`,
+      got.steps.length ? 'good' : 'info');
+    E.CRAFTS.forEach((name, i) => {
+      const d = x.skills.skill[i] - before[i];
+      if (d) say(`${name} skill ${d > 0 ? 'rose' : 'fell'} ${E.fmtSkill(Math.abs(d))} while you were away (${E.fmtSkill(x.skills.skill[i])}).`, 'skill');
+    });
+    soon();
+    if (got.stopped) stop(`Crafting stopped: ${WHY[got.stopped.why] || 'it cannot be made'}.`);
+    else begin(r, true);
+  };
+  // once this character's save and card are both here; and whenever the app comes back to the front
+  const ready = loadedFor === who && !!card?.craft;
+  useEffect(() => { if (ready) resume(); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st0) => { if (st0 === 'active' && ready) resume(); });
+    return () => sub.remove();
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); if (sendTimer.current) clearTimeout(sendTimer.current); }, []);
+  // the seconds left, once a second while a craft is on the bench and the screen shows
+  useEffect(() => {
+    if (!save.run || !active) return;
+    const t = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [save.run, active]);
+
+  const buyFor = (crafts: number) => {
+    if (!recipe) return;
+    const x = sessionOf(saveRef.current);
+    if (!x) return;
+    const need = E.needOf(recipe);
+    const crystal = E.crystalFor(recipe, x);
+    need[crystal] = (need[crystal] || 0) + 1;
+    let spent = 0, bought = 0, short = false;
+    Object.entries(need).forEach(([key, n]) => {
+      const id = Number(key);
+      const want = n * crafts - E.holding(x, id);
+      if (want <= 0) return;
+      const got = E.buy(x, id, want);
+      if (got) { spent += got.n * got.price; bought += got.n; } else short = true;
+    });
+    if (bought) { update((d) => { d.bench = x.bench; }); sfx('select'); soon(); }
+    say(bought ? `Bought ${bought} materials for ${spent.toLocaleString()} gil${short ? ' (some could not be bought)' : ''}.`
+      : short ? "Couldn't buy: not sold to you, or not enough gil." : 'You already have enough for that.', 'info');
+  };
+  const buyOne = (id: number, n: number) => {
+    const x = sessionOf(saveRef.current);
+    if (!x) return;
+    const got = E.buy(x, id, n);
+    if (!got) return say(`Couldn't buy ${E.itemName(id)}: not sold to you, or not enough gil.`, 'info');
+    update((d) => { d.bench = x.bench; });
+    sfx('select');
+    soon();
+  };
+
+  // ------------------------------------------------------------------ screens
+  if (unpaired && !cards?.length) {
+    return <ScrollView contentContainerStyle={st.wrap}><PairBox onPaired={async () => { const o = await refresh(); if (o.cards) setWho(o.cards[0]?.name || null); }} /></ScrollView>;
+  }
+  if (!cards || !cards.length || !card) {
+    return (
+      <View style={st.wrap}>
+        <Win title="Craftzilla">
+          <T style={st.p}>Crafting needs one of your characters. Press <T style={{ fontFamily: F.bold }}>SYNC NOW</T> on the launcher's Characters page, then open Me and pull down.</T>
+          <Btn small label="Go to Me" onPress={goMe} style={{ alignSelf: 'flex-start', marginTop: 8 }} />
+        </Win>
+      </View>
+    );
+  }
+  const head = (
+    <View style={st.head}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5 }}>
+        {cards.map((c) => (
+          <Pressable key={c.name} onPress={() => { if (c.name !== who) { stop(); flush(); setWho(c.name); } }} style={[st.chip, c.name === who && st.chipOn]}>
+            <Image source={faceOf(c.race, c.face)} style={st.chipFace} />
+            <T style={[st.chipName, c.name === who && { color: C.chipOnText }]}>{c.name}</T>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {sending ? <T style={st.sending}>{sending}</T> : null}
+    </View>
+  );
+  if (!now) {
+    return (
+      <ScrollView contentContainerStyle={st.wrap}>
+        {head}
+        <Win title="Craftzilla">
+          <T style={st.p}>{who}'s bags haven't reached the app yet. Update the launcher, press <T style={{ fontFamily: F.bold }}>PLAY</T> once (or SYNC NOW on its Characters page), then come back here.</T>
+          <Btn small label="Look again" onPress={() => refresh()} style={{ alignSelf: 'flex-start', marginTop: 8 }} />
+        </Win>
+      </ScrollView>
+    );
+  }
+  const x = now;
+  const have = (id: number) => E.holding(x, id);
+  const shelfCount = Object.values(save.bench.stock).reduce((n, v) => n + v, 0);
+  const onWay = pendingFor.reduce((n, p) => n + (p.craft?.made || []).reduce((m, c) => m + c.count, 0), 0)
+    + Object.values(save.bench.made).reduce((n, v) => n + v, 0) + (outbox?.craft?.made || []).reduce((n, c) => n + c.count, 0);
+
+  if (view === 'recipes') {
+    const tab = save.tab;
+    const mine = Math.floor(x.skills.skill[tab] / 10);
+    const text = find.trim().toLowerCase();
+    const list = E.RECIPES.filter((r) => r.craft === tab && x.world.tags.includes(r.tag)
+      && (text ? r.name.toLowerCase().includes(text) : all || (r.level >= mine - 5 && r.level <= mine + 15)));
+    return (
+      <ScrollView contentContainerStyle={st.wrap} keyboardShouldPersistTaps="handled">
+        {head}
+        <Win title="Recipes" right={<Btn small label="‹ Workbench" onPress={() => setView('bench')} style={st.headBtn} />}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5, paddingBottom: 6 }}>
+            {E.CRAFTS.map((name, i) => (
+              <Pressable key={name} onPress={() => update((d) => { d.tab = i; })} style={[st.tab, tab === i && st.chipOn]}>
+                <T style={[st.tabName, tab === i && { color: C.chipOnText }]}>{name}</T>
+                <T style={[st.tabSkill, tab === i && { color: C.chipOnText }]}>{E.fmtSkill(x.skills.skill[i])}</T>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <View style={st.findRow}>
+            <Field value={find} onChangeText={setFind} placeholder="Find a recipe" autoCapitalize="none" autoCorrect={false} boxStyle={{ flex: 1 }} />
+            <Btn small label={all ? 'Near my level' : 'All levels'} onPress={() => setAll(!all)} />
+          </View>
+          <T style={st.note}>{E.CRAFTS[tab]} {E.fmtSkill(x.skills.skill[tab])} · {RANKS[x.skills.rank[tab]] || 'Amateur'} (cap {(x.skills.rank[tab] + 1) * 10}). Skill rises only on recipes above your level.</T>
+          <Pane>
+            {list.length ? list.slice(0, 150).map((r) => {
+              const why = E.blocked(r, x.skills, x.world, x.keys, (id) => have(id));
+              const o = E.odds(r, x.skills, x.world);
+              const up = r.skills.some(([c, lv]) => lv > Math.floor(x.skills.skill[c] / 10) && x.skills.skill[c] < (x.skills.rank[c] + 1) * 100);
+              const need = E.needOf(r);
+              return (
+                <Pressable key={r.id} disabled={why === 'skill'} onPress={() => { stop(); update((d) => { d.recipe = r.id; }); setView('bench'); sfx('select'); }}
+                  style={({ pressed }) => [st.row, pressed && st.rowOn, why === 'skill' && { opacity: 0.45 }]}>
+                  <View style={[st.dot, { backgroundColor: E.ELEMENT_COLORS[E.elementOf(r.crystal)] }]} />
+                  <View style={{ flex: 1 }}>
+                    <T style={st.rowText}>{r.level} · {r.name}{r.qty[0] > 1 ? ` x${r.qty[0]}` : ''}</T>
+                    <T style={st.rowSub} numberOfLines={2}>{Object.entries(need).map(([id, n]) => `${n > 1 ? `${n} ` : ''}${E.itemName(Number(id))}`).join(', ')}
+                      {r.skills.length > 1 ? ` · also ${r.skills.filter(([c]) => c !== r.craft).map(([c, lv]) => `${E.CRAFTS[c]} ${lv}`).join(', ')}` : ''}</T>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <T style={[st.rowSub, up && !why && { color: C.feedSkill, fontFamily: F.bold }]}>
+                      {why === 'key' ? `needs ${E.KEY_ITEMS[String(r.ki)] || 'a key item'}` : why === 'skill' ? 'too hard' : why === 'rare' ? 'you have it' : up ? 'skill up' : ''}</T>
+                    <T style={st.rowSub}>{Math.round(o.success)}%</T>
+                  </View>
+                </Pressable>
+              );
+            }) : <T style={st.none}>No recipes here{text ? ' by that name' : ' near your level'}.</T>}
+            {list.length > 150 ? <T style={st.none}>{list.length - 150} more: type a name to find them.</T> : null}
+          </Pane>
+        </Win>
+      </ScrollView>
+    );
+  }
+
+  if (view === 'shelf') {
+    const stock = Object.entries(save.bench.stock).sort((a, b) => E.itemName(Number(a[0])).localeCompare(E.itemName(Number(b[0]))));
+    return (
+      <ScrollView contentContainerStyle={st.wrap}>
+        {head}
+        <Win title="The shelf" right={<Btn small label="‹ Workbench" onPress={() => setView('bench')} style={st.headBtn} />}>
+          <T style={st.p}>Things you bought here, and results you chose to keep for more crafting. They are used before the things in {who}'s bags. Send them home and they wait in the delivery box at your next PLAY.</T>
+          <Pane>
+            {stock.length ? stock.map(([id, n]) => (
+              <View key={id} style={st.row}>
+                <ItemIcon id={Number(id)} base={base} size={24} />
+                <T style={[st.rowText, { color: C.ink }]}>{E.itemName(Number(id))}</T>
+                <T style={st.rowSub}>x{n}</T>
+                <Btn small label="Send home" onPress={() => { update((d) => { E.sendHome(d.bench, Number(id)); }); soon(); }} />
+              </View>
+            )) : <T style={st.none}>The shelf is empty.</T>}
+          </Pane>
+          {stock.length ? <Btn label="Send everything home" onPress={() => { update((d) => { E.sendHome(d.bench); }); say('Everything on the shelf is on its way home.', 'info'); flush(); }} style={{ marginTop: 8 }} /> : null}
+          <T style={[st.note, { marginTop: 10 }]}>{onWay ? `${onWay} item${onWay === 1 ? '' : 's'} on the way to ${who}'s delivery box.` : 'Nothing is on its way home right now.'}</T>
+        </Win>
+      </ScrollView>
+    );
+  }
+
+  // the workbench
+  const running = save.run && recipe && save.run.recipe === recipe.id ? save.run : null;
+  const left = running ? Math.max(0, Math.ceil((running.at + E.CRAFT_SECONDS * 1000 - Date.now()) / 1000)) : 0;
+  const phase: Phase = running ? 'work' : 'idle';
+  const o = recipe ? E.odds(recipe, x.skills, x.world) : null;
+  const short = recipe ? E.shortFor(recipe, x) : null;
+  const need = recipe ? E.needOf(recipe) : {};
+  const crystal = recipe ? E.crystalFor(recipe, x) : 0;
+  const why = recipe ? E.blocked(recipe, x.skills, x.world, x.keys, (id) => have(id) + (x.bench.made[id] || 0)) : null;
+  const rows: [number, number][] = recipe ? [[crystal, 1], ...Object.entries(need).map(([id, n]) => [Number(id), n] as [number, number])] : [];
+  void tick;
+  return (
+    <ScrollView contentContainerStyle={st.wrap}>
+      {head}
+      <View style={st.stats}>
+        <Stat label={recipe ? E.CRAFTS[recipe.craft] : 'Crafting'} value={recipe ? E.fmtSkill(x.skills.skill[recipe.craft]) : '-'}
+          sub={recipe ? `cap ${(x.skills.rank[recipe.craft] + 1) * 10} · ${RANKS[x.skills.rank[recipe.craft]] || 'Amateur'}` : undefined} />
+        <Stat label="Gil" value={x.gil.toLocaleString()} />
+        <Stat label="Crafted" value={String(save.total)} sub={save.total ? `${save.hq} HQ · ${save.breaks} failed` : undefined} />
+      </View>
+      <Win title={recipe ? `${recipe.name}${recipe.qty[0] > 1 ? ` x${recipe.qty[0]}` : ''}` : 'Craftzilla'} style={{ marginTop: 10 }}
+        right={<Btn small label="Recipes ›" onPress={() => setView('recipes')} style={st.headBtn} />}>
+        <Scene phase={phase} element={recipe ? E.elementOf(crystal) : 6} start={running?.at || 0} seconds={E.CRAFT_SECONDS} burst={burst} active={active} />
+        {!recipe ? (
+          <>
+            <T style={[st.p, { marginTop: 10 }]}>Biscuit is ready to work. Pick a recipe: he uses the materials in {who}'s bags, or you can buy them here.</T>
+            <Btn primary label="Pick a recipe" onPress={() => setView('recipes')} />
+          </>
+        ) : (
+          <>
+            <View style={st.meterRow}>
+              <View style={st.meter}><View style={[st.meterFill, { width: `${running ? Math.min(100, 100 - (left / E.CRAFT_SECONDS) * 100) : 0}%`,
+                backgroundColor: E.ELEMENT_COLORS[E.elementOf(crystal)] }]} /></View>
+              <T style={st.left}>{running ? `${left}s` : `${E.CRAFT_SECONDS}s`}</T>
+            </View>
+            <T style={st.note}>{recipe.skills.map(([c, lv]) => `${E.CRAFTS[c]} ${lv} (you ${E.fmtSkill(x.skills.skill[c])})`).join(' · ')}
+              {o ? ` · success ${Math.round(o.success)}%${o.hq ? ` · HQ ${o.hq < 10 ? o.hq.toFixed(1) : Math.round(o.hq)}%` : ''}` : ''}</T>
+            {why ? <T style={[st.note, { color: C.feedBad }]}>Can't be made: {WHY[why]}{why === 'key' ? ` (${E.KEY_ITEMS[String(recipe.ki)] || 'key item'})` : ''}.</T> : null}
+            <View style={st.tools}>
+              {running
+                ? <Btn primary label={running.auto ? 'Stop auto-craft' : 'Stop'} onPress={() => stop('Stopped. Nothing was used.')} style={st.tool} />
+                : <>
+                  <Btn primary label="Craft" disabled={!!why} onPress={() => begin(recipe, false)} style={st.tool} />
+                  <Btn label="Auto-craft" disabled={!!why} onPress={() => begin(recipe, true)} style={st.tool} />
+                </>}
+            </View>
+            <View style={st.tools}>
+              <Btn small active={save.rebuy} label={`Auto-rebuy: ${save.rebuy ? 'on' : 'off'}`} onPress={() => update((d) => { d.rebuy = !d.rebuy; })} style={st.tool} />
+              <Btn small active={save.keep} label={`Results: ${save.keep ? 'keep here' : 'send home'}`} onPress={() => update((d) => { d.keep = !d.keep; })} style={st.tool} />
+            </View>
+            <Strip title="Materials" right={short && short.missing.length && short.cost !== Infinity
+              ? <T style={st.rowSub}>missing: {short.cost.toLocaleString()} gil</T> : undefined} />
+            <Pane>
+              {rows.map(([id, n]) => {
+                const offer = E.offerOf(id, x.world);
+                const mine = have(id);
+                return (
+                  <View key={id} style={st.row}>
+                    <ItemIcon id={id} base={base} size={24} />
+                    <View style={{ flex: 1 }}>
+                      <T style={[st.rowText, { color: mine >= n ? C.ink : C.feedBad }]}>{E.itemName(id)}</T>
+                      <T style={st.rowSub}>have {mine} / need {n}{offer ? ` · ${offer.price.toLocaleString()} gil (${offer.source === 'ah' ? 'auction' : 'shop'})`
+                        : world.ah ? ' · not sold' : ' · not sold in shops'}</T>
+                    </View>
+                    {offer ? <>
+                      <Btn small label="+1" onPress={() => buyOne(id, 1)} />
+                      <Btn small label="+12" onPress={() => buyOne(id, 12)} />
+                    </> : null}
+                  </View>
+                );
+              })}
+            </Pane>
+            <View style={st.tools}>
+              <Btn small label="Buy for 1 craft" onPress={() => buyFor(1)} style={st.tool} />
+              <Btn small label="Buy for 12 crafts" onPress={() => buyFor(12)} style={st.tool} />
+            </View>
+          </>
+        )}
+        <View style={st.tools}>
+          <Btn small label={`Shelf${shelfCount ? ` (${shelfCount})` : ''}`} onPress={() => setView('shelf')} style={st.tool} />
+          <Btn small label={onWay ? `Send now (${onWay} on the way)` : 'Send now'} onPress={() => flush()} style={st.tool} />
+        </View>
+        {mode >= 1 && mode <= 3 ? <T style={st.note}>Hardcore: the shop sells only what guild and NPC shops sell (no auction house).</T> : null}
+        <View style={st.feed}>
+          {lines.slice(-12).map((l) => (
+            <T key={l.id} style={[st.feedLine, l.kind === 'good' && { color: C.feedGood, fontFamily: F.semi },
+              l.kind === 'bad' && { color: C.feedBad }, l.kind === 'skill' && { color: C.feedSkill, fontFamily: F.bold },
+              l.kind === 'info' && { color: C.feedInfo }]}>{l.text}</T>
+          ))}
+        </View>
+      </Win>
+    </ScrollView>
+  );
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <View style={st.stat}>
+      <T style={st.statLabel}>{label}</T>
+      <T style={st.statValue}>{value}</T>
+      {sub ? <T style={st.statSub}>{sub}</T> : null}
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  wrap: { padding: 10, paddingBottom: 24 },
+  p: { fontSize: 14, lineHeight: 20, marginBottom: 6 },
+  head: { marginBottom: 8 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.chipBg, borderRadius: 16, paddingRight: 12, borderWidth: 1, borderColor: C.chipEdge },
+  chipOn: { backgroundColor: C.chipOn, borderColor: C.chipOnEdge },
+  chipFace: { width: 30, height: 28, borderRadius: 14 },
+  chipName: { fontFamily: F.semi, fontSize: 14, color: C.chipText },
+  tab: { alignItems: 'center', backgroundColor: C.chipBg, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: C.chipEdge },
+  tabName: { fontFamily: F.semi, fontSize: 12.5, color: C.chipText },
+  tabSkill: { fontFamily: F.bold, fontSize: 13, color: C.chipText },
+  stats: { flexDirection: 'row', backgroundColor: C.statBg, borderWidth: 1, borderColor: C.paneEdge, borderRadius: 10, paddingVertical: 6 },
+  stat: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
+  statLabel: { fontSize: 11, color: C.dim },
+  statValue: { fontFamily: F.bold, fontSize: 19, color: C.accent },
+  statSub: { fontSize: 10.5, color: C.dim },
+  sending: { fontSize: 12, color: C.onWall, textShadowColor: C.onWallShadow, textShadowRadius: 3, textAlign: 'center', marginTop: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: C.rowLine, gap: 6 },
+  rowOn: { backgroundColor: C.rowPressed },
+  rowText: { flex: 1, fontFamily: F.semi, fontSize: 14, color: C.link },
+  rowSub: { fontSize: 12, color: C.dim },
+  dot: { width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderColor: 'rgba(0,0,0,0.35)' },
+  none: { fontSize: 13, color: C.dim, padding: 10 },
+  note: { fontSize: 12.5, lineHeight: 17, color: C.dim, marginTop: 6 },
+  findRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  feed: { marginTop: 10 },
+  feedLine: { fontSize: 14, lineHeight: 20 },
+  tools: { flexDirection: 'row', gap: 6, marginTop: 8, flexWrap: 'wrap' },
+  tool: { flexBasis: '47%', flexGrow: 1 },
+  headBtn: { marginRight: 4 },
+  meterRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  meter: { flex: 1, height: 14, backgroundColor: C.meterBg, borderWidth: 1, borderColor: C.paneEdge, borderRadius: 7, overflow: 'hidden' },
+  meterFill: { height: '100%' },
+  left: { fontFamily: F.bold, fontSize: 14, color: C.accent, minWidth: 34, textAlign: 'right' },
+});

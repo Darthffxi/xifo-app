@@ -13,6 +13,7 @@ import WikiScreen from './WikiScreen';
 import NewsScreen from './NewsScreen';
 import MeScreen from './MeScreen';
 import FishScreen from './FishScreen';
+import CraftScreen from './CraftScreen';
 import VenturesScreen from './VenturesScreen';
 import WeatherScreen from './WeatherScreen';
 import TetraScreen from './TetraScreen';
@@ -24,12 +25,14 @@ import { APP_VERSION, checkUpdate, installUpdate, Update } from './update';
 import { setFx, setMusic, useSound } from './sfx';
 
 type Tab = 'home' | 'chat' | 'play' | 'wiki' | 'me';
-type Game = 'fish' | 'vent' | 'tm' | 'wx';
+type Game = 'fish' | 'craft' | 'vent' | 'tm' | 'wx';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' }, { id: 'chat', label: 'Chat', icon: 'chat' }, { id: 'play', label: 'Play', icon: 'play' },
   { id: 'wiki', label: 'Wiki', icon: 'book' }, { id: 'me', label: 'Me', icon: 'person' },
 ];
-const GAMES: { id: Game; label: string }[] = [{ id: 'fish', label: 'Fishing' }, { id: 'vent', label: 'Ventures' }, { id: 'tm', label: 'Cards' }, { id: 'wx', label: 'Weather' }];
+// (2026-12-03) Craftzilla joined: five games, so the switch uses the short names
+const GAMES: { id: Game; label: string }[] = [{ id: 'fish', label: 'Fish' }, { id: 'craft', label: 'Craft' }, { id: 'vent', label: 'Ventures' }, { id: 'tm', label: 'Cards' },
+  { id: 'wx', label: 'Weather' }];
 const TITLE: Record<Tab, string> = { home: 'XI: Forever Offline', chat: 'Stinkshell chat', play: '', wiki: 'Wiki', me: 'My characters' };
 const WIDE = Platform.OS === 'web';
 
@@ -169,6 +172,7 @@ export default function Desktop() {
           <View style={hide(tab === 'wiki')}><WikiScreen /></View>
           <View style={hide(tab === 'home')}><NewsScreen goChat={() => go('chat')} goWiki={() => go('wiki')} /></View>
           {seen.fish && <View style={hide(playing('fish'))}><FishScreen cardsHint={cards} goMe={() => go('me')} active={playing('fish')} /></View>}
+          {seen.craft && <View style={hide(playing('craft'))}><CraftScreen cardsHint={cards} goMe={() => go('me')} active={playing('craft')} /></View>}
           {seen.vent && <View style={hide(playing('vent'))}><VenturesScreen active={playing('vent')} /></View>}
           {seen.tm && <View style={hide(playing('tm'))}><TetraScreen active={playing('tm')} goMe={() => go('me')} /></View>}
           {seen.wx && <View style={hide(playing('wx'))}><WeatherScreen active={playing('wx')} /></View>}

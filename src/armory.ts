@@ -15,10 +15,18 @@ export type Card = {
   _vis: 'public' | 'link' | 'hidden'; _synced: number; _link: string;
   // (2026-11-25) Tetra Master: unlocked at Luto Mewrilah, the in-game collection (hidden numbers too) and deck
   tetra?: { unlocked: boolean; cards: TmCard[]; deck: number[]; gilRate: number };
+  // (2026-12-03) Craftzilla: what the carried bags hold ([item, how many]), the crafting key items, and the world's own
+  // crafting rules (skill-up and HQ rates, the specialization cap and points, content switched on, auction house)
+  craft?: { bags: [number, number][]; keys: number[]; rate: number; hq: number; cap: number; spec: number; modern: boolean;
+    tags: string[]; ahRate: number; ah: boolean };
 };
+/** Crafting done in the app, as it is sent: results on their way home, the character's own materials used, skill gained
+ *  (tenths, by craft name; negative when the specialization rule took it), gil spent in the shop, how many crafts. */
+export type CraftPart = { n: number; made: { item: number; count: number }[]; used: { item: number; count: number }[];
+  skills: Record<string, number>; gil: number };
 export type TmCard = { uid: number; id: number; type: 'P' | 'M' | 'X' | 'A'; arrows: number; atk: number; pdef: number; mdef: number };
 export type Pending = { id: string; char: string; made: number; count: number; skill: number; gil: number;
-  tetra?: { gil: number; wins: number; upgrades: { uid: number }[] } | null };
+  tetra?: { gil: number; wins: number; upgrades: { uid: number }[] } | null; craft?: CraftPart | null };
 
 export const JOBS = ['WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU',
   'COR', 'PUP', 'DNC', 'SCH', 'GEO', 'RUN'];
@@ -80,7 +88,8 @@ export async function cachedMe(): Promise<{ cards: Card[]; pending: Pending[]; a
 
 export type Report = { id: string; char: string; catches: { item: number; count: number; name: string }[]; skill: number;
   gil: number; gilFound: number; bait: { item: number; count: number }[];
-  tetra?: { gil: number; wins: number; played: number; upgrades: { uid: number; id: number; type: string }[] } };
+  tetra?: { gil: number; wins: number; played: number; upgrades: { uid: number; id: number; type: string }[] };
+  craft?: CraftPart };
 
 export async function sendReport(r: Report): Promise<{ ok?: boolean; error?: string; offline?: boolean }> {
   return call('/fish', r);

@@ -12,13 +12,14 @@ export const LINKS = {
   download: 'https://github.com/Hurami89/xi-forever-offline/releases/latest/download/XI-Forever-Offline.zip',
   kitReleases: 'https://api.github.com/repos/Hurami89/xi-forever-offline/releases?per_page=5',
   patchNotes: 'https://raw.githubusercontent.com/Hurami89/xi-forever-offline/main/PATCH-NOTES.md',
+  // News / wiki / kit notes still follow the official project; the phone APK updates only from your fork
+  // (personal branch = upstream + Crystal Boy, rebuilt when upstream moves).
   appRepo: 'Hurami89/xifo-app',
-  // Official plus private fork: Check for updates polls both and installs whichever is newer.
-  appRepos: ['Hurami89/xifo-app', 'Darthffxi/xifo-app'],
+  appRepos: ['Darthffxi/xifo-app'],
 };
 export const APP_VERSION = '1.0.0';
 
-export const appReleasesApi = () => `https://api.github.com/repos/${LINKS.appRepo}/releases/latest`;
+export const appReleasesApi = () => `https://api.github.com/repos/${LINKS.appRepos[0]}/releases/latest`;
 export const appReleaseApis = () => LINKS.appRepos.map((repo) => `https://api.github.com/repos/${repo}/releases/latest`);
 export const wikiBase = () => `https://raw.githubusercontent.com/${LINKS.appRepo}/main/wiki/`;
 

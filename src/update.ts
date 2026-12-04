@@ -1,6 +1,5 @@
-// Is a newer version of this app out? Polls every repo in LINKS.appRepos (official + private fork) and
-// picks the newest tag. Only the phone app needs it: the PC / Linux app and xiforever.com/app always show
-// the newest version by themselves.
+// Phone updates come from your Darthffxi/xifo-app releases (upstream + Crystal Boy layered on top).
+// Official Hurami89 releases are pulled into that branch daily — do not install them directly or Crystal Boy is lost.
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { appReleaseApis } from './store';
@@ -8,10 +7,12 @@ import { appReleaseApis } from './store';
 export const APP_VERSION = Constants.expoConfig?.version || '1.0.0';
 export type Update = { tag: string; url: string };
 
+/** Compare v1.8.0 / 1.8.0.2 style tags; every numeric segment counts (personal builds use a 4th). */
 export const newer = (a: string, b: string) => {
-  const pa = a.replace(/^v/, '').split('.').map(Number);
-  const pb = b.replace(/^v/, '').split('.').map(Number);
-  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  const pa = a.replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const pb = b.replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const n = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < n; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
   return false;
 };
 
@@ -24,7 +25,7 @@ async function fetchLatest(url: string, signal: AbortSignal): Promise<Update | n
   return { tag: a.tag_name, url: apk?.browser_download_url || a.html_url };
 }
 
-/** The newer release (with its APK link), null when this is the newest, 'error' when no feed can be reached. */
+/** Newest personal release with an APK, null when this install is current, 'error' when GitHub is unreachable. */
 export async function checkUpdate(): Promise<Update | null | 'error'> {
   if (Platform.OS === 'web') return null;
   const ctrl = new AbortController();

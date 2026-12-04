@@ -24,6 +24,9 @@ BEFORE_PERSONAL=$(git rev-parse "$ORIGIN_REMOTE/$PERSONAL_BRANCH" 2>/dev/null ||
 # Keep origin/main identical to upstream so the fork stays aligned.
 git checkout -B main "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"
 git push "$ORIGIN_REMOTE" main --force-with-lease || git push "$ORIGIN_REMOTE" main --force
+# GitHub only lists workflows from the default branch (main). Keep sync automation there.
+bash scripts/preserve-personal-automation.sh
+git push "$ORIGIN_REMOTE" main --force-with-lease || git push "$ORIGIN_REMOTE" main --force
 
 git checkout -B "$PERSONAL_BRANCH" "$ORIGIN_REMOTE/$PERSONAL_BRANCH" 2>/dev/null \
   || git checkout -B "$PERSONAL_BRANCH"

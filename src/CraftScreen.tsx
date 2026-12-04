@@ -11,7 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Btn, C, F, Field, Pane, Strip, T, Win } from './ui';
 import { faceOf } from './faces';
-import { Card, cachedMe, CraftPart, me, newId, Pending, Report, sendReport, siteUrl } from './armory';
+import { Card, cachedMe, CraftPart, me, newId, Pending, Report, sendReport, siteUrl, spentElsewhere } from './armory';
 import { ItemIcon, PairBox } from './MeScreen';
 import { getJSON, LINKS, setJSON } from './store';
 import * as E from './crafting/engine';
@@ -117,6 +117,17 @@ export default function CraftScreen({ cardsHint, goMe, active = true }: { cardsH
 
   // ------------------------------------------------------------------ what the character has right now
   const pendingFor = pending.filter((p, i) => p.char === who && pending.findIndex((q) => q.id === p.id) === i);
+  // (2026-12-03, Hurami: Fish and Craft showed different gil) bait bought in Fish and not listed by xiforever.com yet
+  const [fishGil, setFishGil] = useState(0);
+  const listedIds = pendingFor.map((p) => p.id).join(',');
+  useEffect(() => {
+    if (!who) { setFishGil(0); return; }
+    let gone = false;
+    const look = () => spentElsewhere('fish', who, new Set(listedIds.split(','))).then((g) => { if (!gone) setFishGil(g); }).catch(() => {});
+    look();
+    const t = setInterval(look, active ? 5000 : 30000);
+    return () => { gone = true; clearInterval(t); };
+  }, [active, who, listedIds]);
   const outbox = save.outbox && !pendingFor.some((p) => p.id === save.outbox!.id) ? save.outbox : null;
   const mode = card?.hardcore?.mode || 0;
   const world: E.World = useMemo(() => {
@@ -138,9 +149,9 @@ export default function CraftScreen({ cardsHint, goMe, active = true }: { cardsH
     parts.forEach((p) => p.used.forEach((u) => { bags[u.item] = (bags[u.item] || 0) - u.count; }));
     Object.entries(s.bench.used).forEach(([id, n]) => { bags[Number(id)] = (bags[Number(id)] || 0) - n; });
     Object.keys(bags).forEach((id) => { if (bags[Number(id)] <= 0) delete bags[Number(id)]; });
-    const gil = Math.max(0, card.gil - pendingFor.reduce((n, p) => n + p.gil, 0) - (outbox?.craft?.gil || 0) - s.bench.gil);
+    const gil = Math.max(0, card.gil - pendingFor.reduce((n, p) => n + p.gil, 0) - (outbox?.craft?.gil || 0) - s.bench.gil - fishGil);
     return { world, skills: { skill, rank }, keys: card.craft.keys, bags, gil, bench: JSON.parse(JSON.stringify(s.bench)), rebuy: s.rebuy, keep: s.keep };
-  }, [card, pendingFor, outbox, world]);
+  }, [card, pendingFor, outbox, world, fishGil]);
   const now = sessionOf(save);
   const recipe = save.recipe ? E.RECIPE[save.recipe] || null : null;
   const live = useRef({ sessionOf, recipe, who });

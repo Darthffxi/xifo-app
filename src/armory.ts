@@ -86,6 +86,18 @@ export async function cachedMe(): Promise<{ cards: Card[]; pending: Pending[]; a
   return getJSON('armory.me', null);
 }
 
+/** (2026-12-03, Hurami: Fish and Craft showed different gil) Gil the OTHER Play-tab game spent for this character on
+ * this phone that xiforever.com doesn't list yet: Fish's unsent bait money, Craftzilla's bench, and either one's
+ * report still being sent (unless `listed` already holds it). Each screen takes it off the card's gil, so both show
+ * the same. */
+export async function spentElsewhere(game: 'fish' | 'craft', who: string, listed: Set<string>): Promise<number> {
+  const s: any = await getJSON<any>(game + '.' + who, null);
+  if (!s) return 0;
+  const out = s.outbox && !listed.has(s.outbox.id) ? s.outbox : null;
+  const n = game === 'fish' ? (s.unsent?.gil || 0) + (out?.gil || 0) : (s.bench?.gil || 0) + (out?.craft?.gil || 0);
+  return Math.max(0, Number(n) || 0);
+}
+
 export type Report = { id: string; char: string; catches: { item: number; count: number; name: string }[]; skill: number;
   gil: number; gilFound: number; bait: { item: number; count: number }[];
   tetra?: { gil: number; wins: number; played: number; upgrades: { uid: number; id: number; type: string }[] };

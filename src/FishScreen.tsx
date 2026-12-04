@@ -9,7 +9,7 @@ import { AppState, Image, Pressable, ScrollView, StyleSheet, Vibration, View } f
 import { LinearGradient } from 'expo-linear-gradient';
 import { Btn, C, F, Pane, Seg, Strip, T, Win } from './ui';
 import { faceOf } from './faces';
-import { Card, cachedMe, me, newId, Pending, Report, sendReport, siteUrl } from './armory';
+import { Card, cachedMe, me, newId, Pending, Report, sendReport, siteUrl, spentElsewhere } from './armory';
 import { ItemIcon, PairBox } from './MeScreen';
 import { getJSON, LINKS, setJSON } from './store';
 import * as E from './fishing/engine';
@@ -50,6 +50,8 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
   const [unpaired, setUnpaired] = useState(false);
   const [who, setWho] = useState<string | null>(null);
   const [save, setSave] = useState<Save>(fresh());
+  const [craftGil, setCraftGil] = useState(0);    // (2026-12-03) what Craftzilla spent here and hasn't been listed yet
+  const lastMe = useRef(0);
   const [view, setView] = useState<'spot' | 'where' | 'shop' | 'log'>('where');
   const [region, setRegion] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -88,12 +90,27 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
     (async () => {
       const cached = await cachedMe();
       if (cached && !cards) { setCards(cached.cards); setPending(cached.pending); }
+      lastMe.current = Date.now();
       const out = await me();
       if (out.unpaired) setUnpaired(true);
       if (out.cards) { setCards(out.cards); setPending(out.pending || []); setUnpaired(false); }
       setWho((w) => w || (out.cards || cached?.cards || [])[0]?.name || null);
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // (2026-12-03, Hurami) this screen asked xiforever.com once, at its first showing, so gil spent in Craftzilla
+  // afterwards never came off here: ask again each time it comes up (at most every 20 s) and once a minute while it shows
+  useEffect(() => {
+    if (!active) return;
+    const ask = async () => {
+      if (Date.now() - lastMe.current < 20000) return;
+      lastMe.current = Date.now();
+      const out = await me().catch(() => ({} as any));
+      if (out.cards) { setCards(out.cards); setPending(out.pending || []); }
+    };
+    ask();
+    const t = setInterval(ask, 60000);
+    return () => clearInterval(t);
+  }, [active]);
 
   // this character's saved fishing (per character, on this phone)
   useEffect(() => {
@@ -133,7 +150,16 @@ export default function FishScreen({ cardsHint, goMe, active = true }: { cardsHi
   const outbox = save.outbox && !pendingFor.some((p) => p.id === save.outbox!.id) ? save.outbox : null;
   const skill = card ? Math.min(cap, Math.round(card.fishing.skill * 10) + pendingFor.reduce((n, p) => n + p.skill, 0)
     + save.unsent.skill + (outbox?.skill || 0)) : 0;
-  const gil = card ? Math.max(0, card.gil - pendingFor.reduce((n, p) => n + p.gil, 0) - save.unsent.gil - (outbox?.gil || 0)) : 0;
+  const gil = card ? Math.max(0, card.gil - pendingFor.reduce((n, p) => n + p.gil, 0) - save.unsent.gil - (outbox?.gil || 0) - craftGil) : 0;
+  const listedIds = pendingFor.map((p) => p.id).join(',');
+  useEffect(() => {
+    if (!active || !who) { setCraftGil(0); return; }
+    let gone = false;
+    const look = () => spentElsewhere('craft', who, new Set(listedIds.split(','))).then((g) => { if (!gone) setCraftGil(g); }).catch(() => {});
+    look();
+    const t = setInterval(look, 5000);          // auto-craft keeps spending while this tab shows
+    return () => { gone = true; clearInterval(t); };
+  }, [active, who, listedIds]);
   const rods = useMemo(() => E.rodsFor((card?.fishing.rods || []).map((r) => r.id)), [card]);
   const equipped = (slot: number) => card?.equip.find((e) => e.slot === slot)?.id;      // the game's Range / Ammo slots
   const rod = rods.find((r) => r.id === save.rod) || rods.find((r) => r.id === equipped(2)) || rods[0];

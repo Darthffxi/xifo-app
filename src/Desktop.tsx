@@ -10,6 +10,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ChatScreen from './ChatScreen';
 import WikiScreen from './WikiScreen';
+import WorldScreen from './WorldScreen';
 import NewsScreen from './NewsScreen';
 import MeScreen from './MeScreen';
 import FishScreen from './FishScreen';
@@ -33,6 +34,9 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 // (2026-12-03) Craftzilla joined: five games, so the switch uses the short names
 const GAMES: { id: Game; label: string }[] = [{ id: 'fish', label: 'Fish' }, { id: 'craft', label: 'Craft' }, { id: 'vent', label: 'Ventures' }, { id: 'tm', label: 'Cards' },
   { id: 'wx', label: 'Weather' }];
+// (2026-12-04) the Wiki tab holds the wiki and kenny-wong's World monitor, behind a switch like Play's
+type Lib = 'wiki' | 'world';
+const LIBS: { id: Lib; label: string }[] = [{ id: 'wiki', label: 'Wiki' }, { id: 'world', label: 'World' }];
 const TITLE: Record<Tab, string> = { home: 'XI: Forever Offline', chat: 'Stinkshell chat', play: '', wiki: 'Wiki', me: 'My characters' };
 const WIDE = Platform.OS === 'web';
 
@@ -123,6 +127,7 @@ function Settings({ close, update, setUpdate }: { close: () => void; update: Upd
 export default function Desktop() {
   const [tab, setTab] = useState<Tab>('home');
   const [game, setGame] = useState<Game>('fish');
+  const [lib, setLib] = useState<Lib>('wiki');
   const [settings, setSettings] = useState(false);
   const [count, setCount] = useState<number | null>(null);
   const [cards, setCards] = useState<Card[] | null>(null);
@@ -132,12 +137,13 @@ export default function Desktop() {
   const insets = useSafeAreaInsets();
   useEffect(() => { checkUpdate().then((u) => { if (u && u !== 'error') setUpdate(u); }); }, []);
   useEffect(() => { getJSON<Game>('app.play', 'fish').then((g) => { if (GAMES.some((x) => x.id === g)) setGame(g); }); }, []);
+  useEffect(() => { getJSON<Lib>('app.wiki', 'wiki').then((l) => { if (LIBS.some((x) => x.id === l)) setLib(l); }); }, []);
 
   // a screen is made the first time it shows (also when the game used last arrives from storage after Play was opened)
   useEffect(() => {
-    const k = tab === 'play' ? game : tab;
+    const k = tab === 'play' ? game : tab === 'wiki' ? lib : tab;
     setSeen((s) => (s[k] ? s : { ...s, [k]: true }));
-  }, [tab, game]);
+  }, [tab, game, lib]);
   // Android's back button closes Settings first
   useEffect(() => {
     if (!settings) return;
@@ -146,6 +152,7 @@ export default function Desktop() {
   }, [settings]);
   const go = (t: Tab) => { setTab(t); setSettings(false); };
   const pick = (g: Game) => { setGame(g); setJSON('app.play', g); };
+  const pickLib = (l: Lib) => { setLib(l); setJSON('app.wiki', l); };
   const playing = (g: Game) => tab === 'play' && game === g;
   const loud = sound.fx || sound.music;
   const hide = (shown: boolean) => [st.screen, !shown && st.hidden];
@@ -159,6 +166,7 @@ export default function Desktop() {
           <View style={st.topRow}>
             {tab === 'play'
               ? <Seg items={GAMES} value={game} onChange={pick} style={{ flex: 1, marginRight: 4 }} />
+              : tab === 'wiki' ? <Seg items={LIBS} value={lib} onChange={pickLib} style={{ flex: 1, marginRight: 4 }} />
               : <T style={st.topTitle} numberOfLines={1}>{TITLE[tab]}</T>}
             {tab === 'play' ? (
               <IconBtn name={loud ? 'sound' : 'mute'} label={loud ? 'Sound is on' : 'Sound is off'} color={TH.titleText}
@@ -169,7 +177,8 @@ export default function Desktop() {
         </LinearGradient>
         <View style={{ flex: 1, paddingLeft: insets.left, paddingRight: insets.right }}>
           <View style={hide(tab === 'chat')}><ChatScreen onCount={setCount} /></View>
-          <View style={hide(tab === 'wiki')}><WikiScreen /></View>
+          <View style={hide(tab === 'wiki' && lib === 'wiki')}><WikiScreen /></View>
+          {seen.world && <View style={hide(tab === 'wiki' && lib === 'world')}><WorldScreen active={tab === 'wiki' && lib === 'world' && !settings} /></View>}
           <View style={hide(tab === 'home')}><NewsScreen goChat={() => go('chat')} goWiki={() => go('wiki')} /></View>
           {seen.fish && <View style={hide(playing('fish'))}><FishScreen cardsHint={cards} goMe={() => go('me')} active={playing('fish')} /></View>}
           {seen.craft && <View style={hide(playing('craft'))}><CraftScreen cardsHint={cards} goMe={() => go('me')} active={playing('craft')} /></View>}

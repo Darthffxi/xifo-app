@@ -312,7 +312,13 @@ export default function CraftScreen({ cardsHint, goMe, active = true }: { cardsH
   const ready = loadedFor === who && !!card?.craft;
   useEffect(() => { if (ready) resume(); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (st0) => { if (st0 === 'active' && ready) resume(); });
+    // (2026-12-04, Syfin: in the browser, auto-craft did not go on with the phone's screen off) a hidden page's timers
+    // are slowed or frozen, so the next craft's timer is stopped when the app leaves the front; coming back, resume()
+    // crafts the time that passed since the craft on the bench began, the way Fishing catches up
+    const sub = AppState.addEventListener('change', (st0) => {
+      if (st0 === 'active') { if (ready) resume(); }
+      else if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    });
     return () => sub.remove();
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); if (sendTimer.current) clearTimeout(sendTimer.current); }, []);
